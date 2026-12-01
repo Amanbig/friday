@@ -27,6 +27,18 @@ FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
 WAKE_RE = re.compile(r"\b(friday|fry day|fri day|friday's)\b[,.!?\s]*", re.IGNORECASE)
 
 
+STOP_RE = re.compile(
+    r"^\W*(?:(?:hey|okay|ok)\s+)?(?:friday\W+)?"
+    r"(?:stop|cancel|abort|halt|enough|never\s*mind|shut\s*up|be\s+quiet)"
+    r"(?:\s+(?:that|it|this|everything|please|now|talking))*\W*$",
+    re.IGNORECASE,
+)
+
+
+def is_stop(text: str) -> bool:
+    return bool(STOP_RE.match(text))
+
+
 def extract_command(text: str) -> tuple[bool, str]:
     """Return (wake_word_heard, command_text_after_it)."""
     m = WAKE_RE.search(text)
@@ -104,6 +116,12 @@ class VoiceInput:
                 events.bus.publish("state", events.THINKING)
                 text = self._transcribe(utterance)
                 if not text:
+                    events.bus.publish("state", events.IDLE)
+                    continue
+
+                if is_stop(text):
+                    events.bus.publish("stop", None)
+                    events.bus.publish("transcript", "Stopped.")
                     events.bus.publish("state", events.IDLE)
                     continue
 

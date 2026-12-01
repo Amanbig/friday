@@ -26,6 +26,7 @@ class VoiceOutput:
         self._interrupt = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="voice-output")
         self._thread.start()
+        events.bus.subscribe("stop", lambda _=None: self.stop())
 
     def say(self, text: str) -> None:
         """Queue text to be spoken. Returns immediately."""

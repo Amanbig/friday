@@ -35,9 +35,17 @@ class Brain:
         self._context = ""
         self.history: list[dict] = []
         self._lock = threading.Lock()  # one request at a time
+        self._cancel = threading.Event()
+        events.bus.subscribe("stop", lambda _=None: self.cancel())
+
+    def cancel(self) -> None:
+        """Abort the request in progress (takes effect between steps). No-op when idle."""
+        if self._lock.locked():
+            self._cancel.set()
 
     def respond(self, text: str) -> str:
         with self._lock:
+            self._cancel.clear()
             reward, pure = feedback.classify(text)
             if reward and self.memory.rate_last(reward, text) and pure:
                 events.bus.publish("state", events.IDLE)
@@ -76,6 +84,8 @@ class Brain:
 
     def _loop(self) -> str:
         for _ in range(self.config.max_tool_rounds):
+            if self._cancel.is_set():
+                return "Stopped."
             kwargs: dict[str, Any] = {
                 "model": self.config.model,
                 "messages": [
@@ -86,6 +96,8 @@ class Brain:
             if self.registry.names():
                 kwargs["tools"] = self.registry.schemas()
             msg = self.client.chat.completions.create(**kwargs).choices[0].message
+            if self._cancel.is_set():  # stopped while the model was thinking: drop its answer
+                return "Stopped."
 
             entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
             if msg.tool_calls:
@@ -103,6 +115,9 @@ class Brain:
                 return (msg.content or "").strip() or "Done."
 
             for tc in msg.tool_calls:
+                if self._cancel.is_set():
+                    self.history.append({"role": "tool", "tool_call_id": tc.id, "content": "Cancelled by user."})
+                    continue
                 self._turn_tools.append(tc.function.name)
                 events.bus.publish("tool", {"name": tc.function.name, "arguments": tc.function.arguments})
                 result = self.registry.call(tc.function.name, tc.function.arguments)

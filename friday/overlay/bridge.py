@@ -55,6 +55,10 @@ class Bridge(QObject):
         return self._transcript
 
     @Slot()
+    def stop(self) -> None:
+        events.bus.publish("stop", None)
+
+    @Slot()
     def quit(self) -> None:
         from PySide6.QtWidgets import QApplication
 

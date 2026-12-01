@@ -78,6 +78,12 @@ class Confirmation:
             self.pending = False
             return self._answer is True
 
+    def cancel(self, _payload=None) -> None:
+        """Deny any pending question immediately."""
+        if self.pending:
+            self._answer = False
+            self._event.set()
+
     def offer(self, text: str) -> bool:
         """Feed an utterance. Returns True if it was consumed as an answer."""
         if not self.pending:
@@ -93,6 +99,15 @@ class Confirmation:
 
 
 confirmation = Confirmation()
+
+
+def _wire_stop() -> None:
+    from friday.core import events
+
+    events.bus.subscribe("stop", confirmation.cancel)
+
+
+_wire_stop()
 
 
 def authorize(action: str, level: str = "confirm") -> bool:

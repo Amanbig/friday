@@ -6,3 +6,6 @@ faster-whisper>=1.0
 piper-tts>=1.2
 openai>=1.0
 psutil
+python-xlib
+six
+# pynput is installed by setup.sh with --no-deps (its evdev dependency needs kernel headers)

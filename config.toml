@@ -5,6 +5,10 @@
 provider = "ollama"   # ollama | openai | groq | openrouter | gemini
 max_tool_rounds = 8
 
+[control]
+# Global kill switch (X11). Also: say "Friday, stop" or right-click the HUD.
+stop_hotkey = "<ctrl>+<shift>+<f12>"
+
 [providers.ollama]    # local, no key needed: `ollama pull qwen2.5:3b`
 base_url = "http://localhost:11434/v1"
 model = "qwen2.5:3b"

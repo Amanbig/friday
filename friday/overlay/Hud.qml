@@ -19,10 +19,11 @@ Window {
         }
     }
 
-    // Drag the window anywhere; double-click to quit.
+    // Drag the window anywhere; right-click = STOP; double-click = quit.
     MouseArea {
         anchors.fill: parent
-        onPressed: win.startSystemMove()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: (mouse) => mouse.button === Qt.RightButton ? bridge.stop() : win.startSystemMove()
         onDoubleClicked: bridge.quit()
     }
 
