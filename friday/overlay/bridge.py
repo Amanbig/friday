@@ -1,0 +1,61 @@
+"""Bridge between the core event bus and QML."""
+from __future__ import annotations
+
+from PySide6.QtCore import QObject, Property, Signal, Slot
+
+from friday.core import events
+
+
+class Bridge(QObject):
+    stateChanged = Signal()
+    levelChanged = Signal()
+    transcriptChanged = Signal()
+    # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
+    _stateIn = Signal(str)
+    _levelIn = Signal(float)
+    _transcriptIn = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._state = events.IDLE
+        self._level = 0.0
+        self._transcript = ""
+        self._stateIn.connect(self._setState)
+        self._levelIn.connect(self._setLevel)
+        self._transcriptIn.connect(self._setTranscript)
+        events.bus.subscribe("state", self._stateIn.emit)
+        events.bus.subscribe("level", lambda v: self._levelIn.emit(float(v)))
+        events.bus.subscribe("transcript", self._transcriptIn.emit)
+
+    @Slot(str)
+    def _setState(self, value: str) -> None:
+        self._state = value
+        self.stateChanged.emit()
+
+    @Slot(float)
+    def _setLevel(self, value: float) -> None:
+        self._level = max(0.0, min(1.0, value))
+        self.levelChanged.emit()
+
+    @Slot(str)
+    def _setTranscript(self, value: str) -> None:
+        self._transcript = value
+        self.transcriptChanged.emit()
+
+    @Property(str, notify=stateChanged)
+    def state(self) -> str:
+        return self._state
+
+    @Property(float, notify=levelChanged)
+    def level(self) -> float:
+        return self._level
+
+    @Property(str, notify=transcriptChanged)
+    def transcript(self) -> str:
+        return self._transcript
+
+    @Slot()
+    def quit(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        QApplication.quit()
