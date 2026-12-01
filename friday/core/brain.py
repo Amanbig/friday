@@ -1,6 +1,7 @@
 """The agent loop: user text -> LLM -> (tool calls -> results)* -> final answer."""
 from __future__ import annotations
 
+import json
 import threading
 from typing import Any
 
@@ -8,12 +9,13 @@ from friday.core import events
 from friday.core import feedback
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
+from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
 
 SYSTEM_PROMPT = """You are Friday, a voice assistant that controls the user's computer.
 Replies are spoken aloud: keep them short (one or two sentences), plain text, no markdown or lists.
 Use tools to act instead of describing what you would do. If a tool fails, say so briefly and try another approach.
-Save lasting preferences and personal facts with remember. If no tool can do what the user asks, write one with create_tool (small, single-purpose, returns a string), then use it.
+Save lasting preferences and personal facts with remember. After you finish a useful multi-step task that could recur, or when asked, save it with save_skill. If no tool can do what the user asks, write one with create_tool (small, single-purpose, returns a string), then use it.
 Address the user casually and be direct."""
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
@@ -21,7 +23,8 @@ MAX_HISTORY = 24  # messages kept besides the system prompt
 
 class Brain:
     def __init__(
-        self, config: LLMConfig, registry: ToolRegistry, client: Any = None, memory: Memory | None = None
+        self, config: LLMConfig, registry: ToolRegistry, client: Any = None, memory: Memory | None = None,
+        skills: SkillStore | None = None,
     ) -> None:
         if client is None:
             from openai import OpenAI
@@ -31,6 +34,8 @@ class Brain:
         self.config = config
         self.registry = registry
         self.memory = memory if memory is not None else get_memory()
+        self.skills = skills if skills is not None else get_skills()
+        self._turn_calls: list[dict] = []
         self._turn_tools: list[str] = []
         self._context = ""
         self.history: list[dict] = []
@@ -47,16 +52,22 @@ class Brain:
         with self._lock:
             self._cancel.clear()
             reward, pure = feedback.classify(text)
-            if reward and self.memory.rate_last(reward, text) and pure:
-                events.bus.publish("state", events.IDLE)
-                return "Glad that worked."
+            rated = bool(reward) and self.memory.rate_last(reward, text)
+            if rated:
+                self.skills.feedback_for_last_run(reward)
+                if pure:
+                    events.bus.publish("state", events.IDLE)
+                    return "Glad that worked."
             events.bus.publish("state", events.THINKING)
             self.history.append({"role": "user", "content": text})
             self._turn_tools = []
+            self._turn_calls = []
             self._context = self._build_context(text)
             try:
                 reply = self._loop()
                 self.memory.log_episode(text, reply, self._turn_tools)
+                if self._turn_calls:  # remember it so the user can say "save that as a skill"
+                    self.skills.last_calls = list(self._turn_calls)
                 return reply
             except Exception as exc:
                 events.bus.publish("state", events.IDLE)
@@ -80,6 +91,13 @@ class Brain:
                 lessons.append(f'- For "{ep["user"]}" you used [{tools}] and the user was unhappy.{note}')
         if lessons:
             parts.append("Lessons from similar past requests:\n" + "\n".join(lessons))
+        skills = self.skills.relevant(text)
+        if skills:
+            lines = [
+                f'- {s["name"]}({", ".join(s["params"])}): {s["description"]} (worked {s["successes"]} of {s["uses"]} times)'
+                for s in skills
+            ]
+            parts.append("Saved skills that may fit this request. Prefer run_skill over redoing the steps:\n" + "\n".join(lines))
         return "\n\n".join(parts)
 
     def _loop(self) -> str:
@@ -122,8 +140,20 @@ class Brain:
                 events.bus.publish("tool", {"name": tc.function.name, "arguments": tc.function.arguments})
                 result = self.registry.call(tc.function.name, tc.function.arguments)
                 events.bus.publish("tool_result", {"name": tc.function.name, "result": result})
+                self._record_call(tc.function.name, tc.function.arguments, result)
                 self.history.append({"role": "tool", "tool_call_id": tc.id, "content": result[:4000]})
         return "I hit my step limit before finishing that."
+
+    def _record_call(self, name: str, arguments: str, result: str) -> None:
+        """Keep successful, non-meta tool calls so they can be saved as a skill."""
+        if name in META_TOOLS or is_failure(result):
+            return
+        try:
+            args = json.loads(arguments) if arguments else {}
+        except ValueError:
+            return
+        if isinstance(args, dict):
+            self._turn_calls.append({"tool": name, "args": args})
 
     def _trim(self) -> None:
         if len(self.history) <= MAX_HISTORY:
