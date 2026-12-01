@@ -1,2 +1,4 @@
-"""Importing this package registers all built-in tools."""
-from friday.tools import builtin  # noqa: F401
+"""Importing this package registers all built-in tools and previously generated ones."""
+from friday.tools import builtin, selfext  # noqa: F401
+
+selfext.load_generated()

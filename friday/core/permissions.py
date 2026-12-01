@@ -103,7 +103,7 @@ def authorize(action: str, level: str = "confirm") -> bool:
     if level == "blocked":
         audit("authorize", action, "blocked")
         return False
-    allowed = confirmation.ask(f"I want to {action}. Okay?")
+    allowed = confirmation.ask(f"I want to {action.rstrip('.')}. Okay?")
     audit("authorize", action, "user-approved" if allowed else "user-denied")
     return allowed
 

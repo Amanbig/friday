@@ -13,19 +13,26 @@ _JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", 
 class ToolRegistry:
     def __init__(self) -> None:
         self._tools: dict[str, Callable[..., Any]] = {}
+        self._schemas: dict[str, dict] = {}
 
-    def register(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+    def register(self, fn: Callable[..., Any], schema: dict | None = None) -> Callable[..., Any]:
+        """Register a function. Pass `schema` to override the one derived from type hints."""
         self._tools[fn.__name__] = fn
+        if schema is not None:
+            self._schemas[fn.__name__] = schema
+        else:
+            self._schemas.pop(fn.__name__, None)
         return fn
 
     def unregister(self, name: str) -> None:
         self._tools.pop(name, None)
+        self._schemas.pop(name, None)
 
     def names(self) -> list[str]:
         return sorted(self._tools)
 
     def schemas(self) -> list[dict]:
-        return [self._schema(fn) for fn in self._tools.values()]
+        return [self._schemas.get(n) or self._schema(fn) for n, fn in self._tools.items()]
 
     def call(self, name: str, arguments: str | dict) -> str:
         """Run a tool and always return a string (errors included) for the model."""
