@@ -32,4 +32,9 @@ def demo() -> None:
 if __name__ == "__main__":
     if "--demo" in sys.argv:
         threading.Thread(target=demo, daemon=True).start()
+    if "--voice" in sys.argv:
+        from friday.core.voice_input import VoiceInput
+
+        # Placeholder handler until the brain exists.
+        VoiceInput(on_command=lambda cmd: print(f"[command] {cmd}", flush=True)).start()
     sys.exit(run())

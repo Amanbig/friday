@@ -1,0 +1,158 @@
+"""Microphone capture, endpointing, wake word and speech-to-text.
+
+Flow: mic -> split into utterances by silence -> Whisper -> if the text contains
+the wake word, treat what follows as a command (or wait for the next utterance).
+"""
+from __future__ import annotations
+
+import queue
+import re
+import threading
+import time
+from typing import Callable
+
+import numpy as np
+import sounddevice as sd
+
+from friday.core import events
+
+SAMPLE_RATE = 16000
+BLOCK = 480  # 30 ms
+MIN_SPEECH_S = 0.3
+END_SILENCE_S = 0.7
+MAX_UTTERANCE_S = 15
+FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
+
+WAKE_RE = re.compile(r"\b(friday|fry day|fri day|friday's)\b[,.!?\s]*", re.IGNORECASE)
+
+
+def extract_command(text: str) -> tuple[bool, str]:
+    """Return (wake_word_heard, command_text_after_it)."""
+    m = WAKE_RE.search(text)
+    # Only accept the wake word at the start ("Hey Friday, ..."), not mid-sentence.
+    if not m or len(text[: m.start()].split()) > 1:
+        return False, ""
+    return True, text[m.end():].strip(" ,.!?")
+
+
+class VoiceInput:
+    def __init__(
+        self,
+        on_command: Callable[[str], None],
+        model_size: str = "base.en",
+        device: int | str | None = None,
+    ) -> None:
+        self.on_command = on_command
+        self.model_size = model_size
+        self.device = device
+        self._audio: "queue.Queue[np.ndarray]" = queue.Queue()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._model = None
+
+    # ---- lifecycle -------------------------------------------------------
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, daemon=True, name="voice-input")
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    # ---- internals -------------------------------------------------------
+    def _load_model(self):
+        from faster_whisper import WhisperModel
+
+        if self._model is None:
+            self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+        return self._model
+
+    def _callback(self, indata, frames, time_info, status) -> None:
+        self._audio.put(indata[:, 0].copy())
+
+    def _transcribe(self, audio: np.ndarray) -> str:
+        segments, _ = self._load_model().transcribe(
+            audio, language="en", beam_size=1, vad_filter=False,
+            condition_on_previous_text=False,
+        )
+        return " ".join(s.text.strip() for s in segments).strip()
+
+    def _calibrate(self, seconds: float = 1.0) -> float:
+        """Measure ambient noise and return a speech threshold."""
+        levels = []
+        end = time.time() + seconds
+        while time.time() < end:
+            levels.append(float(np.sqrt(np.mean(self._audio.get() ** 2))))
+        return max(0.01, float(np.percentile(levels, 90)) * 3)
+
+    def _run(self) -> None:
+        events.bus.publish("transcript", "Loading speech model...")
+        self._load_model()
+        with sd.InputStream(
+            samplerate=SAMPLE_RATE, channels=1, dtype="float32",
+            blocksize=BLOCK, device=self.device, callback=self._callback,
+        ):
+            threshold = self._calibrate()
+            events.bus.publish("transcript", 'Say "Friday" to wake me.')
+            events.bus.publish("state", events.IDLE)
+            awaiting_command_until = 0.0
+
+            while not self._stop.is_set():
+                utterance = self._record_utterance(threshold)
+                if utterance is None:
+                    continue
+                events.bus.publish("state", events.THINKING)
+                text = self._transcribe(utterance)
+                if not text:
+                    events.bus.publish("state", events.IDLE)
+                    continue
+
+                heard, command = extract_command(text)
+                in_followup = time.time() < awaiting_command_until
+                if heard and command:
+                    self._dispatch(command)
+                    awaiting_command_until = 0.0
+                elif heard:
+                    awaiting_command_until = time.time() + FOLLOWUP_WINDOW_S
+                    events.bus.publish("transcript", "Yes?")
+                    events.bus.publish("state", events.LISTENING)
+                elif in_followup:
+                    self._dispatch(text)
+                    awaiting_command_until = 0.0
+                else:
+                    events.bus.publish("state", events.IDLE)
+
+    def _record_utterance(self, threshold: float) -> np.ndarray | None:
+        """Block until one full utterance is captured; None if stopped."""
+        chunks: list[np.ndarray] = []
+        speaking = False
+        silence = 0.0
+        started = 0.0
+        while not self._stop.is_set():
+            try:
+                block = self._audio.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            rms = float(np.sqrt(np.mean(block ** 2)))
+            events.bus.publish("level", min(1.0, rms / (threshold * 4)))
+            loud = rms > threshold
+            if not speaking:
+                if loud:
+                    speaking, started, silence = True, time.time(), 0.0
+                    chunks = [block]
+                continue
+            chunks.append(block)
+            silence = 0.0 if loud else silence + BLOCK / SAMPLE_RATE
+            too_long = time.time() - started > MAX_UTTERANCE_S
+            if silence >= END_SILENCE_S or too_long:
+                duration = len(chunks) * BLOCK / SAMPLE_RATE - silence
+                events.bus.publish("level", 0.0)
+                if duration >= MIN_SPEECH_S:
+                    return np.concatenate(chunks)
+                speaking = False
+                chunks = []
+        return None
+
+    def _dispatch(self, command: str) -> None:
+        events.bus.publish("transcript", command)
+        events.bus.publish("state", events.IDLE)
+        self.on_command(command)
