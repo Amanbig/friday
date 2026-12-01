@@ -5,3 +5,4 @@ numpy
 faster-whisper>=1.0
 piper-tts>=1.2
 openai>=1.0
+psutil

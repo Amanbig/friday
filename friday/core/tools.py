@@ -5,6 +5,8 @@ import inspect
 import json
 from typing import Any, Callable, get_type_hints
 
+from friday.core.permissions import audit
+
 _JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
 
 
@@ -34,8 +36,11 @@ class ToolRegistry:
             args = json.loads(arguments) if isinstance(arguments, str) and arguments else (arguments or {})
             result = fn(**args)
         except Exception as exc:
+            audit("tool", f"{name} {arguments}", f"error: {exc}")
             return f"Error running {name}: {type(exc).__name__}: {exc}"
-        return result if isinstance(result, str) else json.dumps(result, default=str)
+        out = result if isinstance(result, str) else json.dumps(result, default=str)
+        audit("tool", f"{name} {arguments}", out[:100])
+        return out
 
     @staticmethod
     def _schema(fn: Callable[..., Any]) -> dict:

@@ -15,6 +15,7 @@ import numpy as np
 import sounddevice as sd
 
 from friday.core import events
+from friday.core.permissions import confirmation
 
 SAMPLE_RATE = 16000
 BLOCK = 480  # 30 ms
@@ -103,6 +104,10 @@ class VoiceInput:
                 events.bus.publish("state", events.THINKING)
                 text = self._transcribe(utterance)
                 if not text:
+                    events.bus.publish("state", events.IDLE)
+                    continue
+
+                if confirmation.offer(text):  # answer to a yes/no question, no wake word needed
                     events.bus.publish("state", events.IDLE)
                     continue
 

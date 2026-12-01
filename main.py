@@ -39,9 +39,12 @@ if __name__ == "__main__":
 
         from friday.core.brain import Brain
         from friday.core.config import load_llm_config
+        from friday.core.permissions import confirmation
         from friday.core.tools import registry
+        import friday.tools  # noqa: F401  (registers built-in tools)
 
         tts = VoiceOutput()
+        confirmation.set_speaker(tts.say)
         brain = Brain(load_llm_config(), registry)
 
         def handle(cmd: str) -> None:
