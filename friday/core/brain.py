@@ -5,20 +5,24 @@ import threading
 from typing import Any
 
 from friday.core import events
+from friday.core import feedback
 from friday.core.config import LLMConfig
+from friday.core.memory import Memory, get_memory
 from friday.core.tools import ToolRegistry
 
 SYSTEM_PROMPT = """You are Friday, a voice assistant that controls the user's computer.
 Replies are spoken aloud: keep them short (one or two sentences), plain text, no markdown or lists.
 Use tools to act instead of describing what you would do. If a tool fails, say so briefly and try another approach.
-If no tool can do what the user asks, write one with create_tool (small, single-purpose, returns a string), then use it.
+Save lasting preferences and personal facts with remember. If no tool can do what the user asks, write one with create_tool (small, single-purpose, returns a string), then use it.
 Address the user casually and be direct."""
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
 
 
 class Brain:
-    def __init__(self, config: LLMConfig, registry: ToolRegistry, client: Any = None) -> None:
+    def __init__(
+        self, config: LLMConfig, registry: ToolRegistry, client: Any = None, memory: Memory | None = None
+    ) -> None:
         if client is None:
             from openai import OpenAI
 
@@ -26,26 +30,58 @@ class Brain:
         self.client = client
         self.config = config
         self.registry = registry
+        self.memory = memory if memory is not None else get_memory()
+        self._turn_tools: list[str] = []
+        self._context = ""
         self.history: list[dict] = []
         self._lock = threading.Lock()  # one request at a time
 
     def respond(self, text: str) -> str:
         with self._lock:
+            reward, pure = feedback.classify(text)
+            if reward and self.memory.rate_last(reward, text) and pure:
+                events.bus.publish("state", events.IDLE)
+                return "Glad that worked."
             events.bus.publish("state", events.THINKING)
             self.history.append({"role": "user", "content": text})
+            self._turn_tools = []
+            self._context = self._build_context(text)
             try:
-                return self._loop()
+                reply = self._loop()
+                self.memory.log_episode(text, reply, self._turn_tools)
+                return reply
             except Exception as exc:
                 events.bus.publish("state", events.IDLE)
                 return f"I couldn't reach the language model. {type(exc).__name__}."
             finally:
                 self._trim()
 
+    def _build_context(self, text: str) -> str:
+        """Relevant saved facts and lessons from past rated episodes, for the system prompt."""
+        parts: list[str] = []
+        facts = {t for _, t in self.memory.search_facts(text, k=5)} | {t for _, t in self.memory.recent_facts(3)}
+        if facts:
+            parts.append("Things you know about the user:\n" + "\n".join(f"- {f}" for f in sorted(facts)))
+        lessons = []
+        for ep in self.memory.experience_for(text):
+            tools = ", ".join(ep["tools"]) or "no tools"
+            if ep["reward"] > 0:
+                lessons.append(f'- For "{ep["user"]}" you used [{tools}] and the user was happy.')
+            else:
+                note = f' They said: "{ep["comment"]}"' if ep["comment"] else ""
+                lessons.append(f'- For "{ep["user"]}" you used [{tools}] and the user was unhappy.{note}')
+        if lessons:
+            parts.append("Lessons from similar past requests:\n" + "\n".join(lessons))
+        return "\n\n".join(parts)
+
     def _loop(self) -> str:
         for _ in range(self.config.max_tool_rounds):
             kwargs: dict[str, Any] = {
                 "model": self.config.model,
-                "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *self.history],
+                "messages": [
+                    {"role": "system", "content": SYSTEM_PROMPT + (f"\n\n{self._context}" if self._context else "")},
+                    *self.history,
+                ],
             }
             if self.registry.names():
                 kwargs["tools"] = self.registry.schemas()
@@ -67,6 +103,7 @@ class Brain:
                 return (msg.content or "").strip() or "Done."
 
             for tc in msg.tool_calls:
+                self._turn_tools.append(tc.function.name)
                 events.bus.publish("tool", {"name": tc.function.name, "arguments": tc.function.arguments})
                 result = self.registry.call(tc.function.name, tc.function.arguments)
                 events.bus.publish("tool_result", {"name": tc.function.name, "result": result})
