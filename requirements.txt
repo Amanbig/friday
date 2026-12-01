@@ -9,3 +9,5 @@ psutil
 python-xlib
 six
 # pynput is installed by setup.sh with --no-deps (its evdev dependency needs kernel headers)
+mss
+pillow

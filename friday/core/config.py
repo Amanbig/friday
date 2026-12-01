@@ -16,6 +16,7 @@ class LLMConfig:
     model: str
     api_key: str
     max_tool_rounds: int
+    vision_model: str = ""
 
 
 def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:
@@ -38,4 +39,5 @@ def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:
         model=os.environ.get("FRIDAY_MODEL", p["model"]),
         api_key=api_key,
         max_tool_rounds=int(llm.get("max_tool_rounds", 8)),
+        vision_model=os.environ.get("FRIDAY_VISION_MODEL", p.get("vision_model", "")),
     )
