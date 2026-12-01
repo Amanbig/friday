@@ -1,0 +1,60 @@
+"""Tool registry. A tool is a plain Python function; its schema comes from type hints."""
+from __future__ import annotations
+
+import inspect
+import json
+from typing import Any, Callable, get_type_hints
+
+_JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", list: "array", dict: "object"}
+
+
+class ToolRegistry:
+    def __init__(self) -> None:
+        self._tools: dict[str, Callable[..., Any]] = {}
+
+    def register(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        self._tools[fn.__name__] = fn
+        return fn
+
+    def unregister(self, name: str) -> None:
+        self._tools.pop(name, None)
+
+    def names(self) -> list[str]:
+        return sorted(self._tools)
+
+    def schemas(self) -> list[dict]:
+        return [self._schema(fn) for fn in self._tools.values()]
+
+    def call(self, name: str, arguments: str | dict) -> str:
+        """Run a tool and always return a string (errors included) for the model."""
+        fn = self._tools.get(name)
+        if fn is None:
+            return f"Error: unknown tool '{name}'. Available: {', '.join(self.names())}"
+        try:
+            args = json.loads(arguments) if isinstance(arguments, str) and arguments else (arguments or {})
+            result = fn(**args)
+        except Exception as exc:
+            return f"Error running {name}: {type(exc).__name__}: {exc}"
+        return result if isinstance(result, str) else json.dumps(result, default=str)
+
+    @staticmethod
+    def _schema(fn: Callable[..., Any]) -> dict:
+        hints = get_type_hints(fn)
+        props: dict[str, dict] = {}
+        required: list[str] = []
+        for pname, param in inspect.signature(fn).parameters.items():
+            props[pname] = {"type": _JSON_TYPES.get(hints.get(pname, str), "string")}
+            if param.default is inspect.Parameter.empty:
+                required.append(pname)
+        return {
+            "type": "function",
+            "function": {
+                "name": fn.__name__,
+                "description": inspect.getdoc(fn) or fn.__name__,
+                "parameters": {"type": "object", "properties": props, "required": required},
+            },
+        }
+
+
+registry = ToolRegistry()
+tool = registry.register

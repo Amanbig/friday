@@ -37,12 +37,21 @@ if __name__ == "__main__":
 
         from friday.core.voice_output import VoiceOutput
 
-        tts = VoiceOutput()
+        from friday.core.brain import Brain
+        from friday.core.config import load_llm_config
+        from friday.core.tools import registry
 
-        # Placeholder handler until the brain exists: echo the command back.
+        tts = VoiceOutput()
+        brain = Brain(load_llm_config(), registry)
+
+        def handle(cmd: str) -> None:
+            reply = brain.respond(cmd)
+            print(f"[friday] {reply}", flush=True)
+            tts.say(reply)
+
         def on_command(cmd: str) -> None:
             print(f"[command] {cmd}", flush=True)
-            tts.say(f"You said: {cmd}")
+            threading.Thread(target=handle, args=(cmd,), daemon=True).start()
 
         tts.say("Friday online.")
         VoiceInput(on_command=on_command).start()
