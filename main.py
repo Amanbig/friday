@@ -35,6 +35,15 @@ if __name__ == "__main__":
     if "--voice" in sys.argv:
         from friday.core.voice_input import VoiceInput
 
-        # Placeholder handler until the brain exists.
-        VoiceInput(on_command=lambda cmd: print(f"[command] {cmd}", flush=True)).start()
+        from friday.core.voice_output import VoiceOutput
+
+        tts = VoiceOutput()
+
+        # Placeholder handler until the brain exists: echo the command back.
+        def on_command(cmd: str) -> None:
+            print(f"[command] {cmd}", flush=True)
+            tts.say(f"You said: {cmd}")
+
+        tts.say("Friday online.")
+        VoiceInput(on_command=on_command).start()
     sys.exit(run())

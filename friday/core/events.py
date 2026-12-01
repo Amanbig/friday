@@ -31,3 +31,7 @@ class EventBus:
 
 
 bus = EventBus()
+
+
+# Set while Friday is talking; voice input ignores the mic during this time.
+speaking = threading.Event()

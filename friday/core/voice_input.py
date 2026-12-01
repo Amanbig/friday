@@ -132,6 +132,9 @@ class VoiceInput:
                 block = self._audio.get(timeout=0.2)
             except queue.Empty:
                 continue
+            if events.speaking.is_set():  # don't listen to ourselves
+                speaking, chunks, silence = False, [], 0.0
+                continue
             rms = float(np.sqrt(np.mean(block ** 2)))
             events.bus.publish("level", min(1.0, rms / (threshold * 4)))
             loud = rms > threshold
