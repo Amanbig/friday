@@ -19,6 +19,7 @@ datas = [
     (str(ROOT / "friday" / "overlay" / "*.qml"), "friday/overlay"),
     (str(ROOT / "friday" / "default_config.toml"), "friday"),
     (str(ROOT / "friday" / "default.env"), "friday"),
+    (str(ROOT / "LICENSE"), "."),  # the GPL requires the licence text to travel with the program
 ]
 binaries = []
 hiddenimports = collect_submodules("friday") + collect_submodules("pynput") + collect_submodules("openai")
@@ -98,5 +99,6 @@ if IS_MAC:
             "CFBundleShortVersionString": VERSION,
             "NSHighResolutionCapable": True,
             "NSMicrophoneUsageDescription": "Friday listens for your voice commands.",
+            "NSHumanReadableCopyright": "Friday contributors. Licensed under the GNU GPL v3 or later.",
         },
     )

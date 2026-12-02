@@ -47,6 +47,10 @@ def stdin_loop(assistant) -> None:
             assistant.submit(line)  # don't block: a yes/no question may need the next line
 
 
+NOTICE = ("Copyright (C) Friday contributors. Licensed under the GNU GPL v3 or later; there is NO WARRANTY.\n"
+          "Source code: https://github.com/Amanbig/friday")
+
+
 def _version() -> str:
     try:
         from friday._version import version
@@ -81,8 +85,8 @@ def main() -> int:
 
         return selftest.run()
 
-    parser = argparse.ArgumentParser(description="Friday voice assistant")
-    parser.add_argument("--version", action="version", version=f"Friday {_version()}")
+    parser = argparse.ArgumentParser(description="Friday voice assistant", formatter_class=argparse.RawTextHelpFormatter)
+    parser.add_argument("--version", action="version", version=f"Friday {_version()}\n{NOTICE}")
     parser.add_argument("--text", action="store_true")
     parser.add_argument("--no-overlay", action="store_true")
     parser.add_argument("--mute", action="store_true")

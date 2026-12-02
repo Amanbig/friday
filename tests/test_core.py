@@ -902,3 +902,18 @@ def test_windows_autostart_uses_pythonw(tmp_path, monkeypatch):
     assert autostart.launch_command() == [str(scripts / "pythonw.exe"), "-m", "friday"]
     (scripts / "pythonw.exe").unlink()  # no pythonw next to it: keep python.exe
     assert autostart.launch_command() == [str(scripts / "python.exe"), "-m", "friday"]
+
+
+def test_licence_is_declared_and_shipped():
+    from importlib.metadata import metadata
+    from pathlib import Path
+
+    from friday.cli import NOTICE
+
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
+    assert metadata("friday").get("License-Expression") == "GPL-3.0-or-later"
+    assert "GPL v3 or later" in NOTICE and "NO WARRANTY" in NOTICE
+    assert '(str(ROOT / "LICENSE"), ".")' in (root / "packaging" / "friday.spec").read_text(encoding="utf-8")
+    assert "license: GPL-3.0-or-later" in (root / "packaging" / "linux" / "nfpm.yaml").read_text(encoding="utf-8")
+    assert "LicenseFile=" in (root / "packaging" / "windows" / "friday.iss").read_text(encoding="utf-8")

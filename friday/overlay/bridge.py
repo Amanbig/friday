@@ -92,6 +92,13 @@ class Bridge(QObject):
         return self._error
 
     @Property(str, constant=True)
+    def about(self) -> str:
+        """Version and licence notice for the Settings footer."""
+        from friday.cli import _version
+
+        return f"Friday {_version()}  ·  GNU GPL v3 or later, no warranty  ·  source: github.com/Amanbig/friday"
+
+    @Property(str, constant=True)
     def monoFont(self) -> str:
         """The system's fixed-width font (differs per OS: DejaVu Sans Mono, Consolas, Menlo...)."""
         return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()

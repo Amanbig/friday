@@ -578,7 +578,7 @@ ApplicationWindow {
 
         Label {
             Layout.fillWidth: true
-            text: "Config: " + (info.config_file || "") + "\nData: " + (info.data_dir || "")
+            text: bridge.about + "\nConfig: " + (info.config_file || "") + "\nData: " + (info.data_dir || "")
             color: "#5f7fa3"
             font.pixelSize: 10
             wrapMode: Text.WrapAnywhere

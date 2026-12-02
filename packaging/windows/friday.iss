@@ -11,6 +11,9 @@ AppName=Friday
 AppVersion={#AppVersion}
 AppPublisher=Friday
 AppPublisherURL=https://github.com/Amanbig/friday
+AppCopyright=Friday contributors. Licensed under the GNU GPL v3 or later.
+; Shown as a page in the installer.
+LicenseFile=..\..\LICENSE
 DefaultDirName={autopf}\Friday
 DefaultGroupName=Friday
 DisableProgramGroupPage=yes

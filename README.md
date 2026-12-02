@@ -21,6 +21,7 @@ It runs on Linux, Windows and macOS. The voice, the HUD and the tools run locall
 13. [Releasing](#releasing) (and [release notes](release_notes.md))
 14. [Project layout](#project-layout)
 15. [Known limits](#known-limits)
+16. [License](#license)
 
 ## Install
 
@@ -538,3 +539,20 @@ release_notes/              one notes file per version, shown on its GitHub Rele
 - **Search is keyword-based.** Memory lookup matches words, not meaning. "Browser" will not find a fact that only says "Firefox".
 - **Shell safety is rule-based.** See [Safety model](#safety-model).
 - **Quality depends on the LLM.** Small local models are weak at tool calling and at writing new tools.
+
+## License
+
+Friday is free software under the [GNU General Public License v3.0 or later](LICENSE): you can use, study, share
+and change it. If you distribute it, changed or not, it has to stay under the same licence and come with its source
+code. There is no warranty. `friday --version` and the Settings window show this notice.
+
+Why the GPL: the installers include Piper (`piper-tts`), `phonemizer` and espeak-ng, which are GPL-3.0-or-later,
+so the app as distributed has to be GPL-compatible.
+
+Other parts bundled in the installers keep their own licences: Qt and PySide6 (LGPL-3.0), pynput (LGPL-3.0),
+faster-whisper, CTranslate2, ONNX Runtime, sounddevice, kokoro-onnx, mss, ddgs, tomlkit and platformdirs (MIT),
+the OpenAI SDK (Apache-2.0), psutil and Send2Trash (BSD-3-Clause). The models Friday downloads on first run have
+their own licences too: Kokoro-82M is Apache-2.0, and each Piper voice lists its licence in its model card on
+[Hugging Face](https://huggingface.co/rhasspy/piper-voices). The source code for every release is the tagged
+commit, which GitHub attaches to each release.
+
