@@ -1,9 +1,10 @@
-"""Ties the brain, speech output and hotkey together, and survives a bad configuration."""
+"""Ties the brain, voice and hotkeys together, and survives a bad configuration."""
 from __future__ import annotations
 
 import threading
 
-from friday.core import errors, events, hotkey
+from friday import assets
+from friday.core import config, errors, events, hotkey
 from friday.core.brain import Brain
 from friday.core.commands import is_stop
 from friday.core.config import load_llm_config
@@ -14,33 +15,48 @@ NO_LLM = "I don't have a language model set up yet. Right-click me and open Sett
 
 
 class Assistant:
-    def __init__(self, mute: bool = False) -> None:
+    def __init__(self, mute: bool = False, listen: bool = True) -> None:
         import friday.tools  # noqa: F401  (registers built-in and generated tools)
 
         self.brain: Brain | None = None
         self.tts = None
+        self.voice_input = None
+        self._speak_replies = True
+        self._voice_id = None
         hotkey.start()
 
+        voice = config.voice_settings()
         if mute:
             confirmation.set_speaker(lambda text: print(f"[friday asks] {text}", flush=True))
         else:
             from friday.core.voice_output import VoiceOutput
 
-            self.tts = VoiceOutput()
+            self.tts = VoiceOutput(assets.voice_path(voice["tts_voice"]))
+            self._voice_id = voice["tts_voice"]
             confirmation.set_speaker(self.tts.say)
 
+        if listen:
+            from friday.core import voice_input
+
+            voice_input.set_wake_words(voice["wake_words"])
+            self.voice_input = voice_input.VoiceInput(
+                on_command=self._on_voice_command, model_size=voice["stt_model"], language=voice["stt_language"])
+            self.voice_input.start()
+
+        self._speak_replies = bool(voice["speak_replies"])
         self.reload()
         events.bus.subscribe("user_text", self.submit)  # text typed into the HUD
         # Off the GUI thread: reconfiguring waits for any request that is still running.
         events.bus.subscribe("settings_saved", lambda _=None: threading.Thread(
             target=self._on_settings_saved, daemon=True, name="settings").start())
-        if self.tts and self.brain:
+        if self.tts and self.brain and self._speak_replies:
             self.tts.say("Friday online.")
 
+    # ---- configuration ---------------------------------------------------
     def reload(self) -> bool:
         """(Re)read the config and point the brain at it. Returns False if it isn't usable."""
         try:
-            config = load_llm_config()
+            llm = load_llm_config()
         except SystemExit as exc:  # missing API key or unknown provider
             errors.report("config", str(exc))
             events.bus.publish("open_settings", None)
@@ -50,18 +66,43 @@ class Assistant:
             events.bus.publish("open_settings", None)
             return False
         if self.brain is None:
-            self.brain = Brain(config, registry)
+            self.brain = Brain(llm, registry)
         else:
-            self.brain.reconfigure(config)
-        message = f"Using {config.provider} / {config.model}"
+            self.brain.reconfigure(llm)
+        message = f"Using {llm.provider} / {llm.model}"
         print(f"[friday] {message} | tools={len(registry.names())}", flush=True)
         events.bus.publish("transcript", message)
         return True
 
+    def _apply_voice_settings(self) -> None:
+        from friday.core import voice_input
+
+        voice = config.voice_settings()
+        self._speak_replies = bool(voice["speak_replies"])
+        voice_input.set_wake_words(voice["wake_words"])
+        if self.voice_input:
+            self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"])
+        wanted = voice["tts_voice"]
+        if self.tts and wanted != self._voice_id:
+            try:
+                if not assets.voice_path(wanted).exists():
+                    events.bus.publish("transcript", f"Downloading voice {wanted}...")
+                    assets.ensure_voice(wanted)
+                self.tts.set_voice(assets.voice_path(wanted))
+                self._voice_id = wanted
+            except Exception as exc:  # offline or unknown voice: keep the current one
+                errors.report("voice download", exc)
+
     def _on_settings_saved(self) -> None:
         hotkey.restart()
-        if self.reload() and self.tts:
+        self._apply_voice_settings()
+        if self.reload() and self.tts and self._speak_replies:
             self.tts.say("Settings applied.")
+
+    # ---- commands ----------------------------------------------------------
+    def _on_voice_command(self, command: str) -> None:
+        print(f"[command] {command}", flush=True)
+        self.submit(command)
 
     def submit(self, text: str) -> None:
         """Handle a command on a background thread (voice and HUD input)."""
@@ -83,7 +124,7 @@ class Assistant:
             reply = errors.report("command", exc)
         events.bus.publish("state", events.IDLE)
         print(f"[friday] {reply}", flush=True)
-        if self.tts:
+        if self.tts and self._speak_replies:
             self.tts.say(reply)
         else:
             events.bus.publish("transcript", reply)

@@ -1,25 +1,44 @@
-"""Global kill-switch hotkey (X11). Publishes the same `stop` event as the voice command."""
+"""Global hotkeys (X11): the kill switch and the text-bar shortcut.
+
+Both publish events on the bus, so the HUD and the core stay decoupled.
+"""
 from __future__ import annotations
 
-from friday.core import events
-
-DEFAULT_COMBO = "<ctrl>+<shift>+<f12>"
-
-
-def _configured_combo() -> str:
-    from friday.core.config import read_config
-
-    try:
-        return read_config().get("control", {}).get("stop_hotkey", DEFAULT_COMBO)
-    except OSError:
-        return DEFAULT_COMBO
-
+from friday.core import config, errors, events
 
 _listener = None
 
 
+def _mapping() -> dict:
+    data = config.read_config()
+    stop = config.stop_hotkey(data).strip()
+    bar = config.ui_settings(data)["text_bar_hotkey"].strip()
+    mapping = {}
+    if stop:
+        mapping[stop] = lambda: events.bus.publish("stop", None)
+    if bar and bar != stop:
+        mapping[bar] = lambda: events.bus.publish("toggle_text_bar", None)
+    return mapping
+
+
+def start():
+    """Start listening in a background thread. Returns the listener, or None if unavailable."""
+    global _listener
+    try:
+        from pynput import keyboard
+
+        listener = keyboard.GlobalHotKeys(_mapping())
+        listener.daemon = True
+        listener.start()
+        _listener = listener
+        return listener
+    except Exception as exc:  # no X server, missing dependency, Wayland, invalid combo...
+        errors.report("hotkeys", f"Global hotkeys are unavailable: {exc}")
+        return None
+
+
 def restart():
-    """Stop the current listener and start a new one from the current config."""
+    """Apply changed hotkeys: stop the current listener and start a new one."""
     global _listener
     if _listener is not None:
         try:
@@ -28,20 +47,3 @@ def restart():
             pass
         _listener = None
     return start()
-
-
-def start(combo: str | None = None):
-    """Start listening in a background thread. Returns the listener, or None if unavailable."""
-    combo = combo or _configured_combo()
-    try:
-        from pynput import keyboard
-
-        listener = keyboard.GlobalHotKeys({combo: lambda: events.bus.publish("stop", None)})
-        listener.daemon = True
-        listener.start()
-        global _listener
-        _listener = listener
-        return listener
-    except Exception as exc:  # no X server, missing dependency, Wayland...
-        print(f"[hotkey] unavailable: {exc}")
-        return None

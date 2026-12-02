@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
-from friday.core import events, paths, settings
+from friday.core import config, events, paths, settings
 
 
 class Bridge(QObject):
@@ -13,12 +13,15 @@ class Bridge(QObject):
     transcriptChanged = Signal()
     errorChanged = Signal()
     openSettingsRequested = Signal()
+    textBarModeChanged = Signal()
+    toggleTextBarRequested = Signal()
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
     _stateIn = Signal(str)
     _levelIn = Signal(float)
     _transcriptIn = Signal(str)
     _errorIn = Signal(str)
     _openSettingsIn = Signal()
+    _toggleBarIn = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -26,16 +29,19 @@ class Bridge(QObject):
         self._level = 0.0
         self._transcript = ""
         self._error = ""
+        self._text_bar_mode = self._read_text_bar_mode()
         self._stateIn.connect(self._setState)
         self._levelIn.connect(self._setLevel)
         self._transcriptIn.connect(self._setTranscript)
         self._errorIn.connect(self._setError)
         self._openSettingsIn.connect(self.openSettingsRequested)
+        self._toggleBarIn.connect(self.toggleTextBarRequested)
         events.bus.subscribe("state", self._stateIn.emit)
         events.bus.subscribe("level", lambda v: self._levelIn.emit(float(v)))
         events.bus.subscribe("transcript", self._transcriptIn.emit)
         events.bus.subscribe("error", lambda p: self._errorIn.emit(str(p.get("message", p)) if isinstance(p, dict) else str(p)))
         events.bus.subscribe("open_settings", lambda _=None: self._openSettingsIn.emit())
+        events.bus.subscribe("toggle_text_bar", lambda _=None: self._toggleBarIn.emit())
 
     @Slot(str)
     def _setState(self, value: str) -> None:
@@ -73,6 +79,18 @@ class Bridge(QObject):
     def error(self) -> str:
         return self._error
 
+    @staticmethod
+    def _read_text_bar_mode() -> str:
+        try:
+            mode = config.ui_settings()["text_bar"]
+        except Exception:
+            mode = "always"
+        return mode if mode in config.TEXT_BAR_MODES else "always"
+
+    @Property(str, notify=textBarModeChanged)
+    def textBarMode(self) -> str:
+        return self._text_bar_mode
+
     @Slot()
     def clearError(self) -> None:
         self._setError("")
@@ -89,15 +107,19 @@ class Bridge(QObject):
     def settingsState(self) -> dict:
         return settings.get_state()
 
-    @Slot(str, str, str, str, str, result="QVariant")
-    def saveSettings(self, provider: str, model: str, vision_model: str, api_key: str, hotkey: str) -> dict:
+    @Slot("QVariant", result="QVariant")
+    def saveSettings(self, values) -> dict:
         try:
-            ok, message = settings.save(provider, model, vision_model, api_key, hotkey)
+            ok, message = settings.save(dict(values))
         except Exception as exc:  # e.g. disk full or unreadable config; show it instead of failing silently
             from friday.core import errors
 
             ok, message = False, errors.report("settings", exc, show=False)
         if ok:
+            mode = self._read_text_bar_mode()
+            if mode != self._text_bar_mode:
+                self._text_bar_mode = mode
+                self.textBarModeChanged.emit()
             events.bus.publish("settings_saved", None)
         return {"ok": ok, "message": message}
 

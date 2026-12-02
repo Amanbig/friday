@@ -25,7 +25,22 @@ END_SILENCE_S = 0.7
 MAX_UTTERANCE_S = 15
 FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
 
-WAKE_RE = re.compile(r"\b(friday|fry day|fri day|friday's)\b[,.!?\s]*", re.IGNORECASE)
+DEFAULT_WAKE_WORDS = ["friday", "fry day", "fri day"]
+
+
+def build_wake_re(words: list[str]) -> re.Pattern:
+    """Regex matching any wake word (spaces may be any whitespace), optionally followed by 's."""
+    cleaned = [w.strip() for w in words if w.strip()] or DEFAULT_WAKE_WORDS
+    alternatives = "|".join(r"\s+".join(re.escape(part) for part in w.split()) for w in cleaned)
+    return re.compile(rf"\b(?:{alternatives})(?:'s)?\b[,.!?\s]*", re.IGNORECASE)
+
+
+WAKE_RE = build_wake_re(DEFAULT_WAKE_WORDS)
+
+
+def set_wake_words(words: list[str]) -> None:
+    global WAKE_RE
+    WAKE_RE = build_wake_re(words)
 
 
 def extract_command(text: str) -> tuple[bool, str]:
@@ -43,9 +58,11 @@ class VoiceInput:
         on_command: Callable[[str], None],
         model_size: str = "base.en",
         device: int | str | None = None,
+        language: str = "en",
     ) -> None:
         self.on_command = on_command
         self.model_size = model_size
+        self.language = language
         self.device = device
         self._audio: "queue.Queue[np.ndarray]" = queue.Queue()
         self._stop = threading.Event()
@@ -72,9 +89,18 @@ class VoiceInput:
     def _callback(self, indata, frames, time_info, status) -> None:
         self._audio.put(indata[:, 0].copy())
 
+    def reconfigure(self, model_size: str, language: str) -> None:
+        """Switch speech model or language. The new model loads on the next utterance."""
+        if model_size != self.model_size:
+            self.model_size = model_size
+            self._model = None
+        self.language = language
+
     def _transcribe(self, audio: np.ndarray) -> str:
+        if self._model is None:
+            events.bus.publish("transcript", "Loading speech model...")
         segments, _ = self._load_model().transcribe(
-            audio, language="en", beam_size=1, vad_filter=False,
+            audio, language=None if self.language == "auto" else self.language, beam_size=1, vad_filter=False,
             condition_on_previous_text=False,
         )
         return " ".join(s.text.strip() for s in segments).strip()

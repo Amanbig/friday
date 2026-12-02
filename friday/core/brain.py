@@ -9,14 +9,9 @@ from friday.core import events
 from friday.core import errors, feedback
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
+from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
-
-SYSTEM_PROMPT = """You are Friday, a voice assistant that controls the user's computer.
-Replies are spoken aloud: keep them short (one or two sentences), plain text, no markdown or lists.
-Use tools to act instead of describing what you would do. If a tool fails, say so briefly and try another approach.
-Save lasting preferences and personal facts with remember. After you finish a useful multi-step task that could recur, or when asked, save it with save_skill. If no tool can do what the user asks, write one with create_tool (small, single-purpose, returns a string), then use it.
-Address the user casually and be direct."""
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
 
@@ -117,7 +112,7 @@ class Brain:
             kwargs: dict[str, Any] = {
                 "model": self.config.model,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT + (f"\n\n{self._context}" if self._context else "")},
+                    {"role": "system", "content": (self.config.system_prompt or DEFAULT_SYSTEM_PROMPT) + (f"\n\n{self._context}" if self._context else "")},
                     *self.history,
                 ],
             }

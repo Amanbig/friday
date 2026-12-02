@@ -28,6 +28,11 @@ class VoiceOutput:
         self._thread.start()
         events.bus.subscribe("stop", lambda _=None: self.stop())
 
+    def set_voice(self, model_path: Path | str) -> None:
+        """Use a different voice from the next sentence on."""
+        self.model_path = str(model_path)
+        self._voice = None
+
     def say(self, text: str) -> None:
         """Queue text to be spoken. Returns immediately."""
         text = text.strip()

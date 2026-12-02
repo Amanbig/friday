@@ -4,39 +4,64 @@
 """
 from __future__ import annotations
 
+import re
 import urllib.request
 
 from friday.core import config, paths
 
-VOICE = "en_GB-alan-medium"
-VOICE_URL = f"https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/{VOICE}"
+DEFAULT_VOICE = "en_GB-alan-medium"
+VOICE_ID_RE = re.compile(r"^([a-z]{2})_([A-Z]{2})-([a-z0-9_]+)-(x_low|low|medium|high)$")
+VOICE_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
 
-def ensure_voice() -> None:
+def voice_url(voice_id: str, ext: str) -> str:
+    """Download URL for a Piper voice id such as 'en_US-lessac-medium'."""
+    m = VOICE_ID_RE.match(voice_id)
+    if not m:
+        raise ValueError(f"'{voice_id}' is not a Piper voice id (example: en_GB-alan-medium).")
+    lang, country, name, quality = m.groups()
+    return f"{VOICE_BASE}/{lang}/{lang}_{country}/{name}/{quality}/{voice_id}.{ext}"
+
+
+def voice_path(voice_id: str):
+    return paths.models_dir() / "piper" / f"{voice_id}.onnx"
+
+
+def installed_voices() -> list[str]:
+    folder = paths.models_dir() / "piper"
+    return sorted(p.stem for p in folder.glob("*.onnx") if (folder / f"{p.name}.json").exists()) if folder.exists() else []
+
+
+def ensure_voice(voice_id: str = DEFAULT_VOICE) -> None:
+    """Download a voice if it isn't installed yet. Raises on failure (nothing half-written is kept)."""
     folder = paths.models_dir() / "piper"
     folder.mkdir(parents=True, exist_ok=True)
     for ext in ("onnx", "onnx.json"):
-        target = folder / f"{VOICE}.{ext}"
+        target = folder / f"{voice_id}.{ext}"
         if target.exists() and target.stat().st_size > 0:
             continue
         print(f"Downloading voice file: {target.name}", flush=True)
         part = target.with_suffix(target.suffix + ".part")
-        urllib.request.urlretrieve(f"{VOICE_URL}.{ext}", part)
-        part.rename(target)
+        try:
+            urllib.request.urlretrieve(voice_url(voice_id, ext), part)
+            part.rename(target)
+        finally:
+            part.unlink(missing_ok=True)
 
 
-def ensure_whisper() -> None:
+def ensure_whisper(model: str = "base.en") -> None:
     from faster_whisper import WhisperModel
 
-    print("Preparing speech recognition model (downloads on first run)...", flush=True)
-    WhisperModel("base.en", device="cpu", compute_type="int8")
+    print(f"Preparing speech recognition model {model} (downloads on first run)...", flush=True)
+    WhisperModel(model, device="cpu", compute_type="int8")
 
 
 def main() -> None:
     config.ensure_user_files()
     print(f"Config: {paths.config_dir()}\nData:   {paths.data_dir()}")
-    ensure_voice()
-    ensure_whisper()
+    voice = config.voice_settings()
+    ensure_voice(voice["tts_voice"])
+    ensure_whisper(voice["stt_model"])
     print("Models ready.")
 
 

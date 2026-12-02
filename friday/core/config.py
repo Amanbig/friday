@@ -22,6 +22,7 @@ class LLMConfig:
     api_key: str
     max_tool_rounds: int
     vision_model: str = ""
+    system_prompt: str = ""  # empty = use the built-in prompt
 
 
 def ensure_user_files() -> None:
@@ -78,5 +79,34 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         model=os.environ.get("FRIDAY_MODEL", p["model"]),
         api_key=api_key,
         max_tool_rounds=int(llm.get("max_tool_rounds", 8)),
+        system_prompt=str(llm.get("system_prompt", "")).strip(),
         vision_model=os.environ.get("FRIDAY_VISION_MODEL", p.get("vision_model", "")),
     )
+
+
+STOP_HOTKEY = "<ctrl>+<shift>+<f12>"
+TEXT_BAR_MODES = ("always", "hotkey", "hidden")
+VOICE_DEFAULTS = {
+    "stt_model": "base.en",      # speech recognition (faster-whisper model name)
+    "stt_language": "en",        # "en" or "auto"
+    "tts_voice": "en_GB-alan-medium",
+    "wake_words": ["friday", "fry day", "fri day"],
+    "speak_replies": True,
+}
+UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>"}
+
+
+def voice_settings(data: dict | None = None) -> dict:
+    """Voice options from config.toml, with defaults for anything missing."""
+    data = data if data is not None else read_config()
+    return {**VOICE_DEFAULTS, **dict(data.get("voice", {}))}
+
+
+def ui_settings(data: dict | None = None) -> dict:
+    data = data if data is not None else read_config()
+    return {**UI_DEFAULTS, **dict(data.get("ui", {}))}
+
+
+def stop_hotkey(data: dict | None = None) -> str:
+    data = data if data is not None else read_config()
+    return data.get("control", {}).get("stop_hotkey", STOP_HOTKEY)

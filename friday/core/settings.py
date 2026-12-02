@@ -12,7 +12,19 @@ from pathlib import Path
 
 import tomlkit
 
+from friday import assets
 from friday.core import config, paths
+from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
+
+STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
+STT_LANGUAGES = ["en", "auto"]
+# Voices offered in the picker (any valid Piper voice id can also be typed in).
+SUGGESTED_VOICES = [
+    "en_GB-alan-medium", "en_GB-northern_english_male-medium", "en_GB-alba-medium",
+    "en_GB-jenny_dioco-medium", "en_US-lessac-medium", "en_US-ryan-medium",
+    "en_US-amy-medium", "en_US-joe-medium",
+]
+MAX_PROMPT_CHARS = 8000
 
 
 def get_state() -> dict:
@@ -29,23 +41,42 @@ def get_state() -> dict:
             "has_key": bool(key_env and os.environ.get(key_env)),
             "base_url": p.get("base_url", ""),
         }
+    llm, voice, ui = data["llm"], config.voice_settings(data), config.ui_settings(data)
+    installed = assets.installed_voices()
     return {
-        "provider": data["llm"]["provider"],
+        "provider": llm["provider"],
         "providers": providers,
         "provider_names": list(providers),
-        "hotkey": data.get("control", {}).get("stop_hotkey", ""),
+        "system_prompt": str(llm.get("system_prompt", "")).strip() or DEFAULT_SYSTEM_PROMPT,
+        "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
+        "max_tool_rounds": int(llm.get("max_tool_rounds", 8)),
+        "stop_hotkey": config.stop_hotkey(data),
+        "text_bar": ui["text_bar"],
+        "text_bar_hotkey": ui["text_bar_hotkey"],
+        "stt_model": voice["stt_model"],
+        "stt_language": voice["stt_language"],
+        "tts_voice": voice["tts_voice"],
+        "wake_words": list(voice["wake_words"]),
+        "speak_replies": bool(voice["speak_replies"]),
+        "stt_models": STT_MODELS,
+        "stt_languages": STT_LANGUAGES,
+        "text_bar_modes": list(config.TEXT_BAR_MODES),
+        "voices": installed + [v for v in SUGGESTED_VOICES if v not in installed],
+        "installed_voices": installed,
         "config_file": str(paths.config_file()),
         "data_dir": str(paths.data_dir()),
     }
 
 
 def _validate_hotkey(combo: str) -> str | None:
+    if not combo:
+        return None  # blank turns the shortcut off
     try:
         from pynput import keyboard
 
         keyboard.HotKey.parse(combo)
     except ValueError:
-        return "That hotkey isn't valid. Use a format like <ctrl>+<shift>+<f12>."
+        return f"'{combo}' isn't a valid hotkey. Use a format like <ctrl>+<shift>+<f12>."
     except ImportError:
         pass  # can't check; the listener will report if it fails
     return None
@@ -83,42 +114,116 @@ def _set_env_var(name: str, value: str) -> None:
     os.environ[name] = value  # take effect now (real env was set by load_env with setdefault)
 
 
-def save(provider: str, model: str, vision_model: str, api_key: str, hotkey: str) -> tuple[bool, str]:
-    """Validate and store settings. Returns (ok, message)."""
+def _table(doc, name: str):
+    if name not in doc:
+        doc[name] = tomlkit.table()
+    return doc[name]
+
+
+def _parse_wake_words(raw) -> list[str] | str:
+    """Accept a list or a comma-separated string. Returns the cleaned list, or an error string."""
+    items = raw if isinstance(raw, list) else str(raw).split(",")
+    words = [" ".join(str(w).split()).lower() for w in items if str(w).strip()]
+    if not words:
+        return "Add at least one wake word."
+    if len(words) > 6:
+        return "Use at most 6 wake words."
+    for w in words:
+        if not re.fullmatch(r"[a-z' ]{3,24}", w):
+            return f"'{w}' isn't a usable wake word. Use 3-24 letters."
+    return words
+
+
+def save(values: dict) -> tuple[bool, str]:
+    """Validate and store settings. Keys not in `values` keep their current value. Returns (ok, message)."""
     config.ensure_user_files()
     path = paths.config_file()
     doc = tomlkit.parse(path.read_text())
-    provider, model, vision_model = provider.strip(), model.strip(), vision_model.strip()
-    api_key, hotkey = api_key.strip(), hotkey.strip()
+    current = get_state()
 
+    provider = str(values.get("provider", current["provider"])).strip()
     if provider not in doc.get("providers", {}):
         return False, f"Unknown provider '{provider}'."
+    section = doc["providers"][provider]
+    model = str(values.get("model", section.get("model", ""))).strip()
+    vision_model = str(values.get("vision_model", section.get("vision_model", ""))).strip()
+    api_key = str(values.get("api_key", "")).strip()
     if not model:
         return False, "The model name can't be empty."
-    section = doc["providers"][provider]
     key_env = str(section.get("api_key_env", ""))
     if api_key and re.search(r"\s|[\"']", api_key):
         return False, "The API key can't contain spaces or quotes."
     config.load_env()
     if key_env and not api_key and not os.environ.get(key_env):
         return False, f"{provider} needs an API key."
-    if hotkey:
-        error = _validate_hotkey(hotkey)
+
+    prompt = str(values.get("system_prompt", current["system_prompt"])).strip()
+    if len(prompt) > MAX_PROMPT_CHARS:
+        return False, f"The system prompt is too long (max {MAX_PROMPT_CHARS} characters)."
+    if prompt == DEFAULT_SYSTEM_PROMPT.strip():
+        prompt = ""  # store nothing, so updates to the built-in prompt still apply
+
+    try:
+        rounds = int(values.get("max_tool_rounds", current["max_tool_rounds"]))
+    except (TypeError, ValueError):
+        return False, "Max steps must be a number."
+    if not 1 <= rounds <= 20:
+        return False, "Max steps must be between 1 and 20."
+
+    stop_hotkey = str(values.get("stop_hotkey", current["stop_hotkey"])).strip()
+    bar_hotkey = str(values.get("text_bar_hotkey", current["text_bar_hotkey"])).strip()
+    for combo in (stop_hotkey, bar_hotkey):
+        error = _validate_hotkey(combo)
         if error:
             return False, error
+    if stop_hotkey and stop_hotkey == bar_hotkey:
+        return False, "The stop hotkey and the text bar hotkey must be different."
+    text_bar = str(values.get("text_bar", current["text_bar"])).strip()
+    if text_bar not in config.TEXT_BAR_MODES:
+        return False, f"Text bar must be one of: {', '.join(config.TEXT_BAR_MODES)}."
 
+    stt_model = str(values.get("stt_model", current["stt_model"])).strip()
+    stt_language = str(values.get("stt_language", current["stt_language"])).strip()
+    if stt_model not in STT_MODELS:
+        return False, f"Speech model must be one of: {', '.join(STT_MODELS)}."
+    if stt_language not in STT_LANGUAGES:
+        return False, "Language must be 'en' or 'auto'."
+    if stt_model.endswith(".en") and stt_language != "en":
+        return False, f"{stt_model} only understands English. Pick a model without '.en' for auto language."
+    tts_voice = str(values.get("tts_voice", current["tts_voice"])).strip()
+    if not assets.VOICE_ID_RE.match(tts_voice):
+        return False, "Voice must be a Piper voice id, like en_GB-alan-medium."
+    wake_words = _parse_wake_words(values.get("wake_words", current["wake_words"]))
+    if isinstance(wake_words, str):
+        return False, wake_words
+    speak = values.get("speak_replies", current["speak_replies"])
+    speak = speak if isinstance(speak, bool) else str(speak).lower() in ("true", "1", "yes")
+
+    # ---- everything valid: write ----
     doc["llm"]["provider"] = provider
+    doc["llm"]["max_tool_rounds"] = rounds
+    if prompt:
+        doc["llm"]["system_prompt"] = tomlkit.string(prompt, multiline=True)
+    elif "system_prompt" in doc["llm"]:
+        del doc["llm"]["system_prompt"]
     section["model"] = model
     section["vision_model"] = vision_model
-    if hotkey:
-        if "control" not in doc:
-            doc["control"] = tomlkit.table()
-        doc["control"]["stop_hotkey"] = hotkey
+    _table(doc, "control")["stop_hotkey"] = stop_hotkey
+    ui = _table(doc, "ui")
+    ui["text_bar"], ui["text_bar_hotkey"] = text_bar, bar_hotkey
+    voice = _table(doc, "voice")
+    voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
+    voice["wake_words"], voice["speak_replies"] = wake_words, speak
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:
         _set_env_var(key_env, api_key)
 
+    notes = []
+    if stt_model != current["stt_model"]:
+        notes.append("The new speech model loads the next time you speak (it downloads on first use).")
+    if tts_voice != current["tts_voice"] and tts_voice not in current["installed_voices"]:
+        notes.append("The new voice downloads in the background.")
     overridden = [v for v in ("FRIDAY_PROVIDER", "FRIDAY_MODEL", "FRIDAY_VISION_MODEL") if os.environ.get(v)]
     if overridden:
-        return True, f"Saved, but {', '.join(overridden)} is set in your environment and still takes priority."
-    return True, "Saved."
+        notes.append(f"{', '.join(overridden)} is set in your environment and still takes priority.")
+    return True, " ".join(["Saved."] + notes)

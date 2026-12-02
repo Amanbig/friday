@@ -67,15 +67,7 @@ def main() -> int:
     else:
         from friday.core.assistant import Assistant
 
-        assistant = Assistant(mute=args.mute)
-        if not args.text:
-            from friday.core.voice_input import VoiceInput
-
-            def on_command(cmd: str) -> None:
-                print(f"[command] {cmd}", flush=True)
-                assistant.submit(cmd)
-
-            VoiceInput(on_command=on_command).start()
+        assistant = Assistant(mute=args.mute, listen=not args.text)
 
     if args.no_overlay:
         try:

@@ -29,12 +29,12 @@ curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv, if you don't hav
 git clone https://github.com/Amanbig/friday.git && cd friday
 ./setup.sh                              # installs packages, downloads voice + speech models
 
-nano .env                               # add an API key (see "Choosing an LLM")
-./run.sh --text                         # try it by typing first
-./run.sh                                # then voice + HUD
+./run.sh                                # voice + HUD. Right-click the HUD > Settings to add an API key
 ```
 
-`setup.sh` is safe to re-run. It creates `.env` from `.env.example` if you don't have one.
+On first run, if no key is set, Friday still starts and opens Settings for you. Type into the box at the bottom of the HUD to try it before using the mic, or run `./run.sh --text` for a terminal-only session.
+
+`setup.sh` is safe to re-run. It also creates your config in `~/.config/friday/` (see [Configuration](#configuration)).
 
 ## Requirements
 
@@ -51,17 +51,17 @@ No GPU is needed.
 
 ## Choosing an LLM
 
-Friday talks to any OpenAI-compatible chat API. Pick one provider, set it in `config.toml` (`provider = "..."`), and add its key to `.env`.
+Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its key in **Settings** (right-click the HUD), or edit `~/.config/friday/config.toml` and `~/.config/friday/.env` by hand.
 
 | Provider | Cost | Setup |
 |---|---|---|
-| `groq` | Free tier | Get a key at console.groq.com. Put `GROQ_API_KEY=...` in `.env`. |
-| `openai` | Paid | `OPENAI_API_KEY=...` |
-| `openrouter` | Paid, many models | `OPENROUTER_API_KEY=...` |
-| `gemini` | Free tier | `GEMINI_API_KEY=...` |
+| `groq` | Free tier | Get a key at console.groq.com and paste it in Settings. |
+| `openai` | Paid | Key from platform.openai.com |
+| `openrouter` | Paid, many models | Key from openrouter.ai |
+| `gemini` | Free tier | Key from Google AI Studio |
 | `ollama` | Free, local | Install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` and `ollama pull moondream` (screen reading). No key. |
 
-To switch for one run without editing files:
+Changes in Settings apply immediately, with no restart. To switch for one run only:
 
 ```bash
 FRIDAY_PROVIDER=groq ./run.sh
@@ -80,13 +80,12 @@ If you use a cloud provider, your spoken commands (as text), tool results, and a
 ./run.sh --no-overlay     # no HUD
 ./run.sh --mute           # don't speak replies (confirmation questions print instead)
 ./run.sh --demo           # HUD only, with fake states, to see the visuals
-uv run friday             # same as ./run.sh but without loading .env
+uv run friday             # same as ./run.sh
+friday --paths            # (inside the virtualenv) show where config and data live
 python -m friday          # same, from inside the virtualenv
 ```
 
 Flags combine, for example `./run.sh --text --no-overlay --mute` for a terminal-only session.
-
-`./run.sh` loads your API keys from `.env`, then starts Friday.
 
 **Start at login:**
 
@@ -95,11 +94,13 @@ Flags combine, for example `./run.sh --text --no-overlay --mute` for a terminal-
 ./install-autostart.sh --remove   # undo
 ```
 
-**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday also says "Friday online."
+**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday also says "Friday online." The text box works straight away.
 
 ## Using it
 
 Say "Friday" followed by a command, or say "Friday" alone, wait for "Yes?", and then give the command. "Hey Friday" works too. The wake word must come at the start of the sentence, so a sentence like "it is Friday today" does not trigger it.
+
+You can also type into the box at the bottom of the HUD instead of speaking. Press Enter to send. Typing "stop" stops the current task.
 
 The HUD shows what Friday is doing:
 
@@ -128,6 +129,8 @@ Things to try:
 
 **Confirmations.** For anything risky, Friday says what it wants to do and asks "Okay? Say yes or no." Answer without the wake word. Silence, "no", or an unclear answer counts as no.
 
+**Errors.** If something goes wrong (no internet, a rejected API key, a missing microphone), a red banner appears in the HUD for a few seconds and Friday says what happened. Full details go to the log file. Voice input retries on its own if the mic fails, so the typing box keeps working meanwhile.
+
 **Feedback.** Say "thanks" or "perfect" after a good result, and "no, I meant ..." or "that's wrong" after a bad one. Friday uses these to improve (see [How it learns](#how-it-learns)).
 
 ### What it can do
@@ -146,15 +149,17 @@ Things to try:
 | Method | Works when |
 |---|---|
 | Say "Friday, stop" (also "cancel", "never mind", "shut up") | Friday is thinking or running tools. The mic is muted while it speaks, so this cannot interrupt speech. |
+| Type "stop" in the HUD | Same as saying it. |
 | Press `Ctrl+Shift+F12` | Always. Cancels the current task, cuts off speech, and denies any pending question. |
-| Right-click the HUD | Always. Same as the hotkey. |
-| Double-click the HUD | Quits Friday. |
+| Right-click the HUD, then Stop | Always. Same as the hotkey. |
+
+To quit Friday, right-click the HUD and choose **Quit Friday**.
 
 Stopping takes effect between steps. A shell command that is already running continues until it finishes or times out (30 seconds by default).
 
 ## Configuration
 
-Everything lives in `config.toml`, with secrets in `.env`.
+Settings are in `~/.config/friday/config.toml` and your API keys in `~/.config/friday/.env` (readable only by you). Both are created on first run. Most things can be changed in the Settings window (right-click the HUD): provider, model, vision model, API key and the stop hotkey. Saving keeps the comments in the file. `friday --paths` prints the exact locations.
 
 ```toml
 [llm]
@@ -181,17 +186,22 @@ api_key_env = "GROQ_API_KEY"                                  # name of the vari
 | `FRIDAY_MODEL` | Override the chat model. |
 | `FRIDAY_VISION_MODEL` | Override the vision model. |
 
-**Where data goes.** All of it stays on your machine and is ignored by git.
+**Where files go.** Nothing is stored in the project folder, so you can update or delete the code without losing your setup. To use other folders, set `FRIDAY_CONFIG_DIR` and `FRIDAY_DATA_DIR`.
 
 | Path | Contents |
 |---|---|
-| `memory/friday.db` | Facts, past requests with ratings, saved skills. Delete it to wipe Friday's memory. |
-| `logs/audit.jsonl` | Every tool call and approval, one JSON line each. |
-| `models/piper/` | The voice model files. |
+| `~/.config/friday/config.toml` | Provider, models, hotkey. |
+| `~/.config/friday/.env` | Your API keys. |
+| `~/.local/share/friday/memory/friday.db` | Facts, past requests with ratings, saved skills. Delete it to wipe Friday's memory. |
+| `~/.local/share/friday/tools/` | Tools Friday wrote for itself. This folder is its own git repo. |
+| `~/.local/share/friday/logs/audit.jsonl` | Every tool call and approval, one JSON line each. |
+| `~/.local/share/friday/logs/friday.log` | Errors with full tracebacks. |
+| `~/.local/share/friday/models/piper/` | The voice model files. |
 | `~/Pictures/friday_screenshots/` | Screenshots from `take_screenshot`. |
-| `.env` | Your API keys. |
 
-**Change the voice.** Browse voices at [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Download a voice's `.onnx` and `.onnx.json` files into `models/piper/`, then change `DEFAULT_MODEL` in `friday/core/voice_output.py`.
+The defaults for a new install live in `friday/default_config.toml`. If you delete `~/.config/friday/config.toml`, Friday recreates it from that file.
+
+**Change the voice.** Browse voices at [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Download a voice's `.onnx` and `.onnx.json` files into `~/.local/share/friday/models/piper/`, then change `DEFAULT_MODEL` in `friday/core/voice_output.py`.
 
 **Change the speech model.** `VoiceInput` defaults to `base.en` (fast, English only). For better accuracy at the cost of speed, change `model_size` in `friday/core/voice_input.py` to `small.en`.
 
@@ -203,7 +213,7 @@ Friday can run commands on your machine, so it is cautious by default.
 - **Everything else asks first**, out loud. This includes `sudo`, `python`, `rm`, redirects (`>`), command chains (`;`, `&&`), overwriting a file, and moving something to the trash.
 - **Some commands are never run**, even if you agree: `rm -rf /`, `mkfs`, `dd` onto a disk, fork bombs, recursive `chmod` on `/`.
 - **Deleting is recoverable.** `trash_path` moves files to the trash.
-- **Audit log.** Every tool call and every approval or refusal goes to `logs/audit.jsonl`.
+- **Audit log.** Every tool call and every approval or refusal goes to `~/.local/share/friday/logs/audit.jsonl`.
 - **Your screen stays local unless you allow it.** With a cloud provider, the first screen read of each session asks permission. Local providers don't ask.
 - **Stop works at any time** (see [Stopping it](#stopping-it)).
 
@@ -216,15 +226,21 @@ This is learning by retrieval, not model training. Nothing changes inside the LL
 - **Facts.** Anything you ask it to remember, or that it decides is a lasting preference, is saved and added to the prompt when relevant. "Remember that I use Firefox" means it opens Firefox next time you say "open the browser".
 - **Feedback as a reward signal.** "Thanks" or "perfect" rates the last action +1. "No, I meant ..." or "that's wrong" rates it -1 and keeps your words. Before answering a similar request later, Friday reads those past ratings and your corrections.
 - **Skills.** After a successful multi-step task, say "save that as a skill". Friday stores the steps with parameters, so "check the weather in Paris" can become a reusable skill for any city. Skills replay through the normal tools, so permission checks still apply. A skill that collects complaints stops being suggested.
-- **Self-extension.** When no tool fits, Friday writes a new one. The pipeline: static check of the code (never executed), a test run in an isolated subprocess with CPU, memory and time limits, your spoken approval, then it is saved to `friday/tools/generated/` and committed to git. Generated tools always run in a subprocess. To undo one, say "remove the tool" or `git revert` its commit.
+- **Self-extension.** When no tool fits, Friday writes a new one. The pipeline: static check of the code (never executed), a test run in an isolated subprocess with CPU, memory and time limits, your spoken approval, then it is saved to `~/.local/share/friday/tools/` and committed to that folder's own private git repo (not your project's). Generated tools always run in a subprocess. To undo one, say "remove the tool", or run `git -C ~/.local/share/friday/tools revert <commit>`.
 
 ## Troubleshooting
 
-**"I couldn't reach the language model."**
-The LLM isn't reachable. With the default `ollama` provider, Ollama must be running with the model pulled. For cloud providers, check the key and your internet connection. Run `./run.sh --text` to see the error clearly.
+**"I can't reach the language model."**
+With the default `ollama` provider, Ollama must be running with the model pulled. For cloud providers, check your internet connection. Open Settings to switch provider.
 
-**"Provider 'groq' needs the GROQ_API_KEY environment variable."**
-The key isn't set. Put it in `.env` (no quotes needed), and start Friday with `./run.sh`, which loads that file. `uv run friday` does not load `.env`.
+**"The API key was rejected."**
+Paste the key again in Settings. Keys are stored in `~/.config/friday/.env`.
+
+**Friday starts but says it has no language model.**
+No API key is set for the chosen provider. Friday opens Settings automatically. Add the key and press Save. No restart is needed.
+
+**Something broke and I want details.**
+The HUD banner gives a short reason. The full traceback is in `~/.local/share/friday/logs/friday.log`. Errors are also printed to the terminal if you started Friday from one.
 
 **Friday doesn't react to "Friday".**
 - Check the mic works: `arecord -d 3 test.wav && aplay test.wav`.
@@ -234,16 +250,16 @@ The key isn't set. Put it in `.env` (no quotes needed), and start Friday with `.
 - In a noisy room, the one-second noise calibration at startup can set the threshold too high. Restart Friday in a quiet moment.
 
 **No sound from Friday.**
-Check your default output device, and that `--mute` isn't set. Piper needs the voice files in `models/piper/`. Re-run `./setup.sh` if they're missing.
+Check your default output device, and that `--mute` isn't set. Piper needs the voice files in `~/.local/share/friday/models/piper/`. Re-run `./setup.sh` if they're missing.
 
 **"[hotkey] unavailable" at startup.**
 The global hotkey needs X11. You can still stop Friday by voice or by right-clicking the HUD.
 
 **The HUD doesn't appear.**
-Run `./run.sh --demo` to test it alone. On Wayland, the always-on-top overlay is not reliable. Use an X11 session, or `--no-overlay`.
+Run `./run.sh --demo` to test it alone. Errors loading it are printed to the terminal. On Wayland, the always-on-top overlay is not reliable. Use an X11 session, or `--no-overlay`.
 
 **"Error: no vision model is configured."**
-Set `vision_model` for your provider in `config.toml`. For Ollama, run `ollama pull moondream` first.
+Set the vision model for your provider in Settings. For Ollama, run `ollama pull moondream` first.
 
 **It does the wrong thing, or picks the wrong tool.**
 Say "no, I meant ..." so it learns. If a small local model keeps failing, try a cloud model.
@@ -251,7 +267,7 @@ Say "no, I meant ..." so it learns. If a small local model keeps failing, try a 
 **A message about unauthenticated requests to the HF Hub.**
 Harmless. It appears when downloading the speech model without a Hugging Face token.
 
-**Reset everything.** Delete `memory/friday.db` to clear memory and skills. Delete `logs/` to clear the audit log. To remove tools Friday created, delete the files in `friday/tools/generated/` (except `.gitkeep`).
+**Reset everything.** Delete `~/.local/share/friday/memory/friday.db` to clear memory and skills. Delete `~/.local/share/friday/logs/` to clear the logs. To remove tools Friday created, delete the `.py` files in `~/.local/share/friday/tools/`. To start over completely, delete `~/.config/friday` and `~/.local/share/friday` (this also deletes the downloaded voice, so run `./setup.sh` again).
 
 ## Extending it
 
@@ -275,7 +291,7 @@ Supported parameter types are `str`, `int`, `float`, `bool`, `list` and `dict`. 
 
 ### Let Friday add tools itself
 
-Just ask for something it can't do yet. It will write the tool, test it, ask for your approval, and save it. List everything it has with "Friday, list your tools".
+Just ask for something it can't do yet. It will write the tool, test it, ask for your approval, and save it to `~/.local/share/friday/tools/`. List everything it has with "Friday, list your tools".
 
 ### Replace the HUD
 
@@ -294,24 +310,30 @@ uv lock --upgrade          # update pins
 ### Development notes
 
 - There is no automated test suite yet.
-- History is one commit per feature. Tools Friday creates are committed separately under `feat(generated): ...`.
+- History is one commit per feature. Tools Friday creates are committed to their own repo in `~/.local/share/friday/tools/`, not this one.
 
 ## Project layout
 
 ```
 pyproject.toml, uv.lock     dependencies
-config.toml                 provider, models, hotkey
-.env                        API keys (not in git)
 setup.sh                    one-time setup
-run.sh                      start Friday (loads .env)
+run.sh                      start Friday
 install-autostart.sh        start at login
 
 friday/cli.py               entry point (python -m friday)
+friday/assets.py            downloads models, creates user config
+friday/default_config.toml  template for ~/.config/friday/config.toml
+friday/default.env          template for ~/.config/friday/.env
 friday/core/
+  paths.py                  where config and data live
+  config.py                 reads the user's config and .env
+  settings.py               what the Settings window reads and saves
+  assistant.py              wires brain, speech and hotkey; survives a bad config
+  errors.py                 error reporting, log file, retrying loops
   events.py                 event bus between the core and the HUD
   brain.py                  agent loop: LLM -> tools -> answer
   tools.py                  tool registry
-  config.py                 reads config.toml
+  commands.py               "stop" and similar control phrases
   voice_input.py            mic, wake word, speech-to-text
   voice_output.py           text-to-speech
   permissions.py            risk rules, spoken confirmations, audit log
@@ -327,9 +349,7 @@ friday/tools/
   screen_tools.py           screenshots and screen reading
   selfext.py                create / remove tools
   sandbox_runner.py         runs generated tools in isolation
-  generated/                tools Friday wrote
-friday/overlay/             PySide6 + QML HUD
-memory/, logs/, models/     local data (not in git)
+friday/overlay/             PySide6 + QML HUD (Hud.qml, SettingsWindow.qml)
 ```
 
 ## Known limits

@@ -5,10 +5,22 @@
 [llm]
 provider = "ollama"   # ollama | openai | groq | openrouter | gemini
 max_tool_rounds = 8
+# system_prompt = """..."""   # leave unset to use the built-in prompt (editable in Settings)
 
 [control]
-# Global kill switch (X11). Also: say "Friday, stop" or right-click the HUD.
+# Global kill switch (X11). Also: say "Friday, stop", type "stop", or use the HUD menu.
 stop_hotkey = "<ctrl>+<shift>+<f12>"
+
+[ui]
+text_bar = "always"                     # always | hotkey | hidden
+text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "hotkey"
+
+[voice]
+stt_model = "base.en"          # tiny.en | base.en | small.en | medium.en | tiny | base | small | medium
+stt_language = "en"            # en | auto (auto needs a model without ".en")
+tts_voice = "en_GB-alan-medium"   # any Piper voice id; downloaded on first use
+wake_words = ["friday", "fry day", "fri day"]
+speak_replies = true
 
 [providers.ollama]    # local, no key needed: `ollama pull qwen2.5:3b`
 base_url = "http://localhost:11434/v1"
