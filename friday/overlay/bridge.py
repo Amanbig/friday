@@ -10,22 +10,31 @@ class Bridge(QObject):
     stateChanged = Signal()
     levelChanged = Signal()
     transcriptChanged = Signal()
+    errorChanged = Signal()
+    openSettingsRequested = Signal()
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
     _stateIn = Signal(str)
     _levelIn = Signal(float)
     _transcriptIn = Signal(str)
+    _errorIn = Signal(str)
+    _openSettingsIn = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self._state = events.IDLE
         self._level = 0.0
         self._transcript = ""
+        self._error = ""
         self._stateIn.connect(self._setState)
         self._levelIn.connect(self._setLevel)
         self._transcriptIn.connect(self._setTranscript)
+        self._errorIn.connect(self._setError)
+        self._openSettingsIn.connect(self.openSettingsRequested)
         events.bus.subscribe("state", self._stateIn.emit)
         events.bus.subscribe("level", lambda v: self._levelIn.emit(float(v)))
         events.bus.subscribe("transcript", self._transcriptIn.emit)
+        events.bus.subscribe("error", lambda p: self._errorIn.emit(str(p.get("message", p)) if isinstance(p, dict) else str(p)))
+        events.bus.subscribe("open_settings", lambda _=None: self._openSettingsIn.emit())
 
     @Slot(str)
     def _setState(self, value: str) -> None:
@@ -42,6 +51,11 @@ class Bridge(QObject):
         self._transcript = value
         self.transcriptChanged.emit()
 
+    @Slot(str)
+    def _setError(self, value: str) -> None:
+        self._error = value
+        self.errorChanged.emit()
+
     @Property(str, notify=stateChanged)
     def state(self) -> str:
         return self._state
@@ -53,6 +67,22 @@ class Bridge(QObject):
     @Property(str, notify=transcriptChanged)
     def transcript(self) -> str:
         return self._transcript
+
+    @Property(str, notify=errorChanged)
+    def error(self) -> str:
+        return self._error
+
+    @Slot()
+    def clearError(self) -> None:
+        self._setError("")
+
+    @Slot(str)
+    def submit(self, text: str) -> None:
+        """Text typed into the HUD. Handled the same way as a spoken command."""
+        text = text.strip()
+        if text:
+            self._setError("")
+            events.bus.publish("user_text", text)
 
     @Slot()
     def stop(self) -> None:

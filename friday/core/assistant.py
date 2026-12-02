@@ -5,6 +5,7 @@ import threading
 
 from friday.core import errors, events, hotkey
 from friday.core.brain import Brain
+from friday.core.commands import is_stop
 from friday.core.config import load_llm_config
 from friday.core.permissions import confirmation
 from friday.core.tools import registry
@@ -62,6 +63,10 @@ class Assistant:
 
     def submit(self, text: str) -> None:
         """Handle a command on a background thread (voice and HUD input)."""
+        if is_stop(text):  # "stop" typed in the HUD works like the spoken one
+            events.bus.publish("stop", None)
+            events.bus.publish("transcript", "Stopped.")
+            return
         threading.Thread(target=self.handle, args=(text,), daemon=True, name="command").start()
 
     def handle(self, text: str) -> str:

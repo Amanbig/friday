@@ -1,14 +1,26 @@
 import QtQuick
-import QtQuick.Window
+import QtQuick.Controls
 
-Window {
+ApplicationWindow {
     id: win
     width: 420
-    height: 520
+    height: 620
     visible: true
     color: "transparent"
     title: "Friday"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+    background: Item {}
+
+    // Dark palette so menus and the text box match the HUD.
+    palette.window: "#0b1a2e"
+    palette.windowText: "#d8ecff"
+    palette.base: "#0b1a2e"
+    palette.text: "#d8ecff"
+    palette.button: "#12294a"
+    palette.buttonText: "#d8ecff"
+    palette.highlight: "#1d4f91"
+    palette.highlightedText: "#ffffff"
+    palette.placeholderText: "#6f8fb0"
 
     property color accent: {
         switch (bridge.state) {
@@ -19,12 +31,23 @@ Window {
         }
     }
 
-    // Drag the window anywhere; right-click = STOP; double-click = quit.
+    // Drag to move. Right-click opens the menu.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: (mouse) => mouse.button === Qt.RightButton ? bridge.stop() : win.startSystemMove()
-        onDoubleClicked: bridge.quit()
+        onPressed: (mouse) => {
+            if (mouse.button === Qt.RightButton)
+                menu.popup(mouse.x, mouse.y)
+            else
+                win.startSystemMove()
+        }
+    }
+
+    Menu {
+        id: menu
+        MenuItem { text: "Stop"; onTriggered: bridge.stop() }
+        MenuSeparator {}
+        MenuItem { text: "Quit Friday"; onTriggered: bridge.quit() }
     }
 
     Item {
@@ -96,6 +119,7 @@ Window {
     }
 
     Text {
+        id: stateLabel
         anchors.top: core.bottom
         anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
@@ -105,14 +129,79 @@ Window {
     }
 
     Text {
-        anchors.top: core.bottom
-        anchors.topMargin: 50
+        id: transcript
+        anchors.top: stateLabel.bottom
+        anchors.topMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 60
+        height: 96
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
+        maximumLineCount: 4
+        elide: Text.ElideRight
         text: bridge.transcript
         color: "#d8ecff"
         font.family: "monospace"; font.pixelSize: 14
+    }
+
+    // Errors show here for a few seconds. Details are in the log file.
+    Rectangle {
+        id: errorBanner
+        visible: bridge.error !== ""
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: input.top
+        anchors.bottomMargin: 10
+        width: parent.width - 48
+        height: errorText.implicitHeight + 16
+        radius: 8
+        color: "#cc3a0f16"
+        border.color: "#ff6b6b"; border.width: 1
+
+        Text {
+            id: errorText
+            anchors.fill: parent
+            anchors.margins: 8
+            text: bridge.error
+            wrapMode: Text.WordWrap
+            color: "#ffb4b4"
+            font.family: "monospace"; font.pixelSize: 12
+        }
+        MouseArea { anchors.fill: parent; onClicked: bridge.clearError() }
+    }
+    Timer {
+        id: errorTimer
+        interval: 12000
+        onTriggered: bridge.clearError()
+    }
+    Connections {
+        target: bridge
+        function onErrorChanged() { if (bridge.error !== "") errorTimer.restart() }
+    }
+
+    TextField {
+        id: input
+        objectName: "input"
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: 24
+        height: 40
+        placeholderText: "Type a command, or say \"Friday\"..."
+        color: "#d8ecff"
+        placeholderTextColor: "#6f8fb0"
+        selectionColor: "#1d4f91"
+        font.family: "monospace"; font.pixelSize: 14
+        leftPadding: 12; rightPadding: 12
+        background: Rectangle {
+            radius: 8
+            color: "#cc0b1a2e"
+            border.width: 1
+            border.color: input.activeFocus ? win.accent : "#2a4466"
+        }
+        onAccepted: {
+            bridge.submit(text)
+            text = ""
+        }
+        Keys.onEscapePressed: focus = false
     }
 }
