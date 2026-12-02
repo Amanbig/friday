@@ -204,7 +204,10 @@ def test_api_key_is_saved_privately(isolated_home):
 
 
 def test_hotkey_validation_rejects_nonsense():
-    pytest.importorskip("pynput.keyboard", reason="needs a display on Linux")
+    try:
+        import pynput.keyboard  # noqa: F401
+    except ImportError as exc:  # no display on a headless Linux machine; pytest 9 no longer skips this itself
+        pytest.skip(f"global hotkeys need a display here: {exc}")
     assert settings.save({"stop_hotkey": "ctrl+banana"})[0] is False
 
 
