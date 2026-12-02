@@ -5,8 +5,8 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: root
     title: "Friday Settings"
-    width: 480
-    height: 600
+    width: 540
+    height: 660
     visible: false
     flags: Qt.Dialog | Qt.WindowStaysOnTopHint
     color: "#0b1a2e"
@@ -21,7 +21,9 @@ ApplicationWindow {
     palette.highlightedText: "#ffffff"
     palette.placeholderText: "#6f8fb0"
 
-    property var info: ({ providers: {}, provider_names: [] })
+    property var info: ({ providers: {}, provider_names: [], voices: [], stt_models: [],
+                          stt_languages: [], text_bar_modes: [] })
+    readonly property var barLabels: ({ always: "Always visible", hotkey: "Show with a shortcut", hidden: "Hidden (voice only)" })
 
     function open() {
         reload()
@@ -30,12 +32,31 @@ ApplicationWindow {
         requestActivate()
     }
 
+    function indexOr0(list, value) { var i = list.indexOf(value); return i < 0 ? 0 : i }
+
     function reload() {
         info = bridge.settingsState()
         providerBox.model = info.provider_names
-        providerBox.currentIndex = Math.max(0, info.provider_names.indexOf(info.provider))
+        providerBox.currentIndex = indexOr0(info.provider_names, info.provider)
         fill(providerBox.currentText)
-        hotkeyField.text = info.hotkey
+        roundsBox.value = info.max_tool_rounds
+
+        sttBox.model = info.stt_models
+        sttBox.currentIndex = indexOr0(info.stt_models, info.stt_model)
+        langBox.model = info.stt_languages
+        langBox.currentIndex = indexOr0(info.stt_languages, info.stt_language)
+        voiceBox.model = info.voices
+        voiceBox.currentIndex = info.voices.indexOf(info.tts_voice)
+        if (voiceBox.currentIndex < 0) voiceBox.editText = info.tts_voice
+        wakeField.text = info.wake_words.join(", ")
+        speakSwitch.checked = info.speak_replies
+
+        barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
+        barBox.currentIndex = indexOr0(info.text_bar_modes, info.text_bar)
+        barKeyField.text = info.text_bar_hotkey
+        stopKeyField.text = info.stop_hotkey
+
+        promptArea.text = info.system_prompt
         status.text = ""
     }
 
@@ -55,7 +76,14 @@ ApplicationWindow {
     component FieldLabel: Label {
         color: "#8fb4dd"
         font.pixelSize: 12
-        Layout.topMargin: 6
+        Layout.topMargin: 8
+    }
+
+    component Hint: Label {
+        color: "#5f7fa3"
+        font.pixelSize: 11
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
     }
 
     component Field: TextField {
@@ -75,8 +103,8 @@ ApplicationWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 24
-        spacing: 4
+        anchors.margins: 20
+        spacing: 8
 
         Label {
             text: "Settings"
@@ -85,39 +113,118 @@ ApplicationWindow {
             font.letterSpacing: 2
         }
 
-        FieldLabel { text: "Language model provider" }
-        ComboBox {
-            id: providerBox
+        TabBar {
+            id: tabs
+            objectName: "tabs"
             Layout.fillWidth: true
-            onActivated: root.fill(currentText)
+            TabButton { text: "General" }
+            TabButton { text: "Voice" }
+            TabButton { text: "Interface" }
+            TabButton { text: "Prompt" }
         }
 
-        FieldLabel { text: "Model" }
-        Field { id: modelField; objectName: "modelField" }
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: tabs.currentIndex
 
-        FieldLabel { text: "Vision model (reads your screen; leave empty to turn this off)" }
-        Field { id: visionField; objectName: "visionField" }
+            // ---- General ----
+            ColumnLayout {
+                spacing: 4
+                FieldLabel { text: "Language model provider" }
+                ComboBox {
+                    id: providerBox
+                    Layout.fillWidth: true
+                    onActivated: root.fill(currentText)
+                }
+                FieldLabel { text: "Model" }
+                Field { id: modelField; objectName: "modelField" }
+                FieldLabel { text: "Vision model (reads your screen; leave empty to turn this off)" }
+                Field { id: visionField; objectName: "visionField" }
+                FieldLabel { id: keyLabel; text: "API key" }
+                Field { id: keyField; objectName: "keyField"; echoMode: TextInput.Password }
+                FieldLabel { text: "Max steps per request" }
+                SpinBox { id: roundsBox; objectName: "roundsBox"; from: 1; to: 20; editable: true }
+                Hint { text: "How many tool calls Friday may chain for one request." }
+                Item { Layout.fillHeight: true }
+            }
 
-        FieldLabel { id: keyLabel; text: "API key" }
-        Field {
-            id: keyField
-            objectName: "keyField"
-            echoMode: TextInput.Password
+            // ---- Voice ----
+            ColumnLayout {
+                spacing: 4
+                FieldLabel { text: "Speech recognition model" }
+                ComboBox { id: sttBox; objectName: "sttBox"; Layout.fillWidth: true }
+                Hint { text: "Bigger models hear better but are slower. 'base.en' is a good start. A model downloads the first time it is used." }
+                FieldLabel { text: "Language" }
+                ComboBox { id: langBox; objectName: "langBox"; Layout.fillWidth: true }
+                Hint { text: "'auto' needs a model without '.en' in its name." }
+                FieldLabel { text: "Friday's voice (Piper voice id)" }
+                ComboBox { id: voiceBox; objectName: "voiceBox"; Layout.fillWidth: true; editable: true }
+                Hint {
+                    text: "Installed: " + (info.installed_voices && info.installed_voices.length ? info.installed_voices.join(", ") : "none yet")
+                          + ". Others download when you save. Browse voices at huggingface.co/rhasspy/piper-voices."
+                }
+                FieldLabel { text: "Wake words (comma separated)" }
+                Field { id: wakeField; objectName: "wakeField" }
+                Hint { text: "If it keeps mishearing 'Friday', add what it hears instead." }
+                Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud" }
+                Item { Layout.fillHeight: true }
+            }
+
+            // ---- Interface ----
+            ColumnLayout {
+                spacing: 4
+                FieldLabel { text: "Text bar" }
+                ComboBox { id: barBox; objectName: "barBox"; Layout.fillWidth: true }
+                Hint { text: "Where you type commands. 'Show with a shortcut' keeps the HUD clean and opens the bar when you press the shortcut below. You can also open it from the right-click menu." }
+                FieldLabel { text: "Text bar shortcut  (example: <ctrl>+<shift>+<f9>)" }
+                Field { id: barKeyField; objectName: "barKeyField" }
+                FieldLabel { text: "Stop shortcut  (example: <ctrl>+<shift>+<f12>)" }
+                Field { id: stopKeyField; objectName: "stopKeyField" }
+                Hint { text: "Leave a shortcut empty to turn it off. Shortcuts apply right after you save." }
+                Item { Layout.fillHeight: true }
+            }
+
+            // ---- Prompt ----
+            ColumnLayout {
+                spacing: 6
+                FieldLabel { text: "System prompt" }
+                Hint { text: "Tells the language model who it is and how to behave. Keep the sentence about tools, or Friday may stop using them." }
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    TextArea {
+                        id: promptArea
+                        objectName: "promptArea"
+                        wrapMode: TextArea.Wrap
+                        color: "#d8ecff"
+                        selectionColor: "#1d4f91"
+                        font.family: "monospace"
+                        font.pixelSize: 12
+                        background: Rectangle {
+                            radius: 6
+                            color: "#10223c"
+                            border.width: 1
+                            border.color: promptArea.activeFocus ? "#3a8dff" : "#2a4466"
+                        }
+                    }
+                }
+                Button {
+                    text: "Reset to default"
+                    flat: true
+                    onClicked: promptArea.text = info.default_system_prompt
+                }
+            }
         }
-
-        FieldLabel { text: "Stop hotkey  (example: <ctrl>+<shift>+<f12>)" }
-        Field { id: hotkeyField; objectName: "hotkeyField" }
 
         Label {
             id: status
             objectName: "status"
             Layout.fillWidth: true
-            Layout.topMargin: 10
             wrapMode: Text.WordWrap
             font.pixelSize: 13
         }
-
-        Item { Layout.fillHeight: true }
 
         RowLayout {
             Layout.fillWidth: true
@@ -148,13 +255,30 @@ ApplicationWindow {
                     color: saveButton.down ? "#2559a8" : "#2f6fd0"
                 }
                 onClicked: {
-                    var r = bridge.saveSettings(providerBox.currentText, modelField.text,
-                                                visionField.text, keyField.text, hotkeyField.text)
+                    var values = {
+                        provider: providerBox.currentText,
+                        model: modelField.text,
+                        vision_model: visionField.text,
+                        api_key: keyField.text,
+                        max_tool_rounds: roundsBox.value,
+                        stt_model: sttBox.currentText,
+                        stt_language: langBox.currentText,
+                        tts_voice: voiceBox.editText,
+                        wake_words: wakeField.text,
+                        speak_replies: speakSwitch.checked,
+                        text_bar: info.text_bar_modes[barBox.currentIndex],
+                        text_bar_hotkey: barKeyField.text,
+                        stop_hotkey: stopKeyField.text,
+                        system_prompt: promptArea.text
+                    }
+                    var r = bridge.saveSettings(values)
                     status.color = r.ok ? "#7dff9b" : "#ff8a8a"
                     status.text = r.message
                     if (r.ok) {
-                        info = bridge.settingsState()   // refresh "key saved" state
-                        fill(providerBox.currentText)
+                        var keepMessage = r.message
+                        reload()           // refresh "key saved" and installed voices
+                        status.color = "#7dff9b"
+                        status.text = keepMessage
                     }
                 }
             }

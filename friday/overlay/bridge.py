@@ -110,6 +110,8 @@ class Bridge(QObject):
     @Slot("QVariant", result="QVariant")
     def saveSettings(self, values) -> dict:
         try:
+            if hasattr(values, "toVariant"):  # a JS object from QML arrives as a QJSValue
+                values = values.toVariant()
             ok, message = settings.save(dict(values))
         except Exception as exc:  # e.g. disk full or unreadable config; show it instead of failing silently
             from friday.core import errors

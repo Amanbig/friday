@@ -22,6 +22,23 @@ ApplicationWindow {
     palette.highlightedText: "#ffffff"
     palette.placeholderText: "#6f8fb0"
 
+    // Text bar: "always" shows it, "hotkey" shows it on the shortcut (or from the menu), "hidden" never.
+    property bool barShown: bridge.textBarMode === "always"
+
+    function toggleBar() {
+        if (bridge.textBarMode === "hidden") return
+        if (bridge.textBarMode === "always") {
+            requestActivate()
+            input.forceActiveFocus()
+            return
+        }
+        barShown = !barShown
+        if (barShown) {
+            requestActivate()
+            input.forceActiveFocus()
+        }
+    }
+
     property color accent: {
         switch (bridge.state) {
         case "listening": return "#35e0ff"
@@ -46,6 +63,11 @@ ApplicationWindow {
     Menu {
         id: menu
         MenuItem { text: "Settings..."; onTriggered: settings.open() }
+        MenuItem {
+            text: "Type a command"
+            enabled: bridge.textBarMode !== "hidden"
+            onTriggered: { if (win.barShown && bridge.textBarMode === "hotkey") return; win.toggleBar() }
+        }
         MenuItem { text: "Stop"; onTriggered: bridge.stop() }
         MenuSeparator {}
         MenuItem { text: "Quit Friday"; onTriggered: bridge.quit() }
@@ -55,6 +77,8 @@ ApplicationWindow {
     Connections {
         target: bridge
         function onOpenSettingsRequested() { settings.open() }
+        function onToggleTextBarRequested() { win.toggleBar() }
+        function onTextBarModeChanged() { win.barShown = (bridge.textBarMode === "always") }
     }
 
     Item {
@@ -156,8 +180,8 @@ ApplicationWindow {
         id: errorBanner
         visible: bridge.error !== ""
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: input.top
-        anchors.bottomMargin: 10
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: input.visible ? 74 : 24
         width: parent.width - 48
         height: errorText.implicitHeight + 16
         radius: 8
@@ -188,6 +212,7 @@ ApplicationWindow {
     TextField {
         id: input
         objectName: "input"
+        visible: win.barShown && bridge.textBarMode !== "hidden"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -208,7 +233,12 @@ ApplicationWindow {
         onAccepted: {
             bridge.submit(text)
             text = ""
+            if (bridge.textBarMode === "hotkey") win.barShown = false
         }
-        Keys.onEscapePressed: focus = false
+        Keys.onEscapePressed: {
+            text = ""
+            focus = false
+            if (bridge.textBarMode === "hotkey") win.barShown = false
+        }
     }
 }
