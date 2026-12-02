@@ -2,28 +2,70 @@
 
 A voice-controlled assistant for your computer, in the spirit of the one from the Iron Man films. Say "Friday", give a command, and it acts on your machine: opening apps, running commands, reading your screen, managing files. It remembers what you tell it, learns from your reactions, and can write new tools for itself when it lacks one.
 
-It runs on Linux (X11). The voice, the HUD and the tools run locally. The thinking is done by an LLM you choose, either a cloud API or a local model.
+It runs on Linux, Windows and macOS. The voice, the HUD and the tools run locally. The thinking is done by an LLM you choose, either a cloud API or a local model.
 
 ## Contents
 
-1. [Quick start](#quick-start)
-2. [Requirements](#requirements)
-3. [Choosing an LLM](#choosing-an-llm)
-4. [Running it](#running-it)
-5. [Using it](#using-it)
-6. [Stopping it](#stopping-it)
-7. [Configuration](#configuration)
-8. [Safety model](#safety-model)
-9. [How it learns](#how-it-learns)
-10. [Troubleshooting](#troubleshooting)
-11. [Extending it](#extending-it)
-12. [Project layout](#project-layout)
-13. [Known limits](#known-limits)
+1. [Install](#install)
+2. [Run from source](#run-from-source)
+3. [Requirements](#requirements)
+4. [Choosing an LLM](#choosing-an-llm)
+5. [Running it](#running-it)
+6. [Using it](#using-it)
+7. [Stopping it](#stopping-it)
+8. [Configuration](#configuration)
+9. [Safety model](#safety-model)
+10. [How it learns](#how-it-learns)
+11. [Troubleshooting](#troubleshooting)
+12. [Extending it](#extending-it)
+13. [Releasing](#releasing)
+14. [Project layout](#project-layout)
+15. [Known limits](#known-limits)
 
-## Quick start
+## Install
+
+Download the file for your system from the [Releases page](https://github.com/Amanbig/friday/releases). Installers do not contain the voice or speech models. Friday downloads them the first time it runs (about 200 MB, the HUD says so), so the install itself stays small and works offline.
+
+| System | File | Install |
+|---|---|---|
+| Debian, Ubuntu, Mint | `friday_<version>_amd64.deb` | `sudo apt install ./friday_<version>_amd64.deb` |
+| Fedora, RHEL, openSUSE | `friday-<version>.x86_64.rpm` | `sudo dnf install ./friday-<version>.x86_64.rpm` |
+| Other Linux | `friday-<version>-linux-x86_64.tar.gz` | Unpack it and run `Friday/Friday`. Install PortAudio first. |
+| Windows 10/11 | `Friday-Setup-<version>.exe` | Run it. It installs for your user only (no admin prompt). Offers a "start at login" option. |
+| Windows, no installer | `friday-<version>-windows-x64.zip` | Unzip and run `Friday.exe`. |
+| macOS (Apple silicon) | `Friday-<version>-macos-arm64.dmg` | Open it and drag Friday to Applications. |
+| macOS (Intel) | `Friday-<version>-macos-x86_64.dmg` | Same. |
+
+Each release also has `SHA256SUMS.txt`. The installers are not code-signed, so expect a warning on first launch: on Windows choose **More info > Run anyway** in SmartScreen. On macOS right-click Friday, choose **Open**, and confirm.
+
+**First run on each system**
+
+- **Linux:** start it from your app menu or run `friday`. It needs X11 for the overlay and hotkeys (see [Known limits](#known-limits)).
+- **Windows:** allow microphone access if Windows asks (Settings > Privacy > Microphone).
+- **macOS:** allow the **Microphone** when asked. For the global shortcuts, also add Friday under System Settings > Privacy & Security > **Accessibility** and **Input Monitoring**, then restart it.
+
+Then right-click the HUD > **Settings** and paste an API key (or pick a local model).
+
+To check an install, run `friday --selftest` (on Windows: `Friday.exe --selftest`, the report is printed if you run it from a terminal). To see which version you have: `friday --version`.
+
+## Run from source
+
+Works the same on every system. You need [uv](https://docs.astral.sh/uv/) and git.
 
 ```bash
-sudo apt install libportaudio2          # system audio library (Debian/Ubuntu)
+git clone https://github.com/Amanbig/friday.git && cd friday
+uv sync                                 # Python, packages (uv installs Python 3.11+ if needed)
+uv run python -m friday.assets          # downloads the voice and speech models (optional: first run does it too)
+uv run friday                           # voice + HUD
+```
+
+On Linux you also need PortAudio (`sudo apt install libportaudio2`), and there are shortcuts: `./setup.sh` does the steps above, and `./run.sh` starts it.
+
+```bash
+sudo apt install libportaudio2          # Debian/Ubuntu system audio library
+curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv, if you don't have it
+
+git clone https://github.com/Amanbig/friday.git && cd friday
 curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv, if you don't have it
 
 git clone https://github.com/Amanbig/friday.git && cd friday
@@ -40,9 +82,9 @@ On first run, if no key is set, Friday still starts and opens Settings for you. 
 
 | Need | Notes |
 |---|---|
-| Linux with X11 | Check with `echo $XDG_SESSION_TYPE`. Wayland is not supported (see [Known limits](#known-limits)). |
+| Linux (X11), Windows 10/11 or macOS 12+ | On Linux, check with `echo $XDG_SESSION_TYPE`. Wayland is not supported (see [Known limits](#known-limits)). |
 | [uv](https://docs.astral.sh/uv/) | Manages Python and packages. It installs Python 3.11+ for you if needed. |
-| PortAudio | `sudo apt install libportaudio2` |
+| PortAudio (Linux only) | `sudo apt install libportaudio2`. The .deb and .rpm pull it in for you. Windows and macOS include it. |
 | A microphone and speakers | Friday uses your system default devices. |
 | About 7 GB RAM | The speech model runs on the CPU. A local LLM needs more. |
 | Internet for setup | Downloads about 63 MB (voice) plus the speech model (about 140 MB). Cloud LLMs also need it while running. |
@@ -194,7 +236,15 @@ api_key_env = "GROQ_API_KEY"                                  # name of the vari
 | `FRIDAY_MODEL` | Override the chat model. |
 | `FRIDAY_VISION_MODEL` | Override the vision model. |
 
-**Where files go.** Nothing is stored in the project folder, so you can update or delete the code without losing your setup. To use other folders, set `FRIDAY_CONFIG_DIR` and `FRIDAY_DATA_DIR`.
+**Where files go.** Nothing is stored in the project folder or the install folder, so you can update or uninstall without losing your setup. Run `friday --paths` to see the exact locations. The tools Friday writes for itself are kept in the **data** folder (`tools/`), not the config folder, and that folder is its own git repo so each tool can be rolled back.
+
+| | Config (settings and keys) | Data (memory, logs, tools, voices) |
+|---|---|---|
+| Linux | `~/.config/friday` | `~/.local/share/friday` |
+| macOS | `~/Library/Application Support/friday` | the same folder |
+| Windows | `%LOCALAPPDATA%\friday` | the same folder |
+
+To use other folders, set `FRIDAY_CONFIG_DIR` and `FRIDAY_DATA_DIR`. The table below uses the Linux paths.
 
 | Path | Contents |
 |---|---|
@@ -209,7 +259,7 @@ api_key_env = "GROQ_API_KEY"                                  # name of the vari
 
 The defaults for a new install live in `friday/default_config.toml`. If you delete `~/.config/friday/config.toml`, Friday recreates it from that file.
 
-**Change the voice.** Settings > Voice. Pick one from the list or type any Piper voice id from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (for example `en_US-lessac-medium`). If it isn't installed, Friday downloads it in the background when you save and keeps the current voice until the download works.
+**Change the voice.** Friday's default voice is female (`en_GB-jenny_dioco-medium`). Settings > Voice. Pick one from the list or type any Piper voice id from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (for example `en_US-lessac-medium`). If it isn't installed, Friday downloads it in the background when you save and keeps the current voice until the download works.
 
 **Change the speech recognition model.** Settings > Voice. `base.en` (the default) is fast and English only. `small.en` hears better but is slower on a CPU. Models without `.en` support other languages when Language is set to `auto`. A new model downloads the first time you speak after saving.
 
@@ -264,7 +314,7 @@ The HUD banner gives a short reason. The full traceback is in `~/.local/share/fr
 - In a noisy room, the one-second noise calibration at startup can set the threshold too high. Restart Friday in a quiet moment.
 
 **No sound from Friday.**
-Check your default output device, and that `--mute` isn't set. Piper needs the voice files in `~/.local/share/friday/models/piper/`. Re-run `./setup.sh` if they're missing.
+Check your default output device, and that `--mute` isn't set. The voice downloads on first use into the data folder (`models/piper/`). If you are offline the first time, connect once and ask again.
 
 **"[hotkey] unavailable" at startup.**
 The global hotkey needs X11. You can still stop Friday by voice or by right-clicking the HUD.
@@ -323,8 +373,34 @@ uv lock --upgrade          # update pins
 
 ### Development notes
 
-- There is no automated test suite yet.
+- Run the tests with `uv run pytest`.
 - History is one commit per feature. Tools Friday creates are committed to their own repo in `~/.local/share/friday/tools/`, not this one.
+
+## Releasing
+
+The git tag is the version. Push a tag like `v1.2.3` and GitHub Actions builds every installer and publishes a GitHub Release with them:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+- `v1.2.3` becomes version `1.2.3` everywhere: `friday --version`, the `.deb` and `.rpm`, the Windows installer and the `.dmg`.
+- A tag with a suffix, such as `v1.2.3-rc.1`, is published as a **pre-release** (and becomes `1.2.3~rc.1` in the `.deb`/`.rpm`).
+- Tags that aren't `vMAJOR.MINOR.PATCH[-suffix]` are rejected before anything is built.
+- Each build runs the packaged app's `--selftest` before it is packaged, so a broken bundle fails the release instead of shipping.
+- To build everything without publishing, use Actions > Release > **Run workflow** and enter a version. The files appear as downloadable artifacts.
+- `.github/workflows/ci.yml` runs the tests on Linux, Windows and macOS for every push and pull request.
+
+To build on your own machine:
+
+```bash
+uv sync --group build
+uv run pyinstaller packaging/friday.spec --noconfirm        # -> dist/Friday (or dist/Friday.app)
+dist/Friday/Friday --selftest
+```
+
+The Linux packages come from `packaging/linux/nfpm.yaml` ([nfpm](https://nfpm.goreleaser.com)), the Windows installer from `packaging/windows/friday.iss` ([Inno Setup](https://jrsoftware.org/isinfo.php)). The release has no license file yet. Add a `LICENSE` and a `license:` line in `nfpm.yaml` before distributing widely.
 
 ## Project layout
 
@@ -335,6 +411,8 @@ run.sh                      start Friday
 install-autostart.sh        start at login
 
 friday/cli.py               entry point (python -m friday)
+friday/autostart.py         start-at-login for Linux, macOS and Windows
+friday/selftest.py          `friday --selftest`
 friday/assets.py            downloads models, creates user config
 friday/default_config.toml  template for ~/.config/friday/config.toml
 friday/default.env          template for ~/.config/friday/.env
@@ -364,14 +442,20 @@ friday/tools/
   screen_tools.py           screenshots and screen reading
   selfext.py                create / remove tools
   sandbox_runner.py         runs generated tools in isolation
-friday/overlay/             PySide6 + QML HUD (Hud.qml, SettingsWindow.qml)
+friday/overlay/             PySide6 + QML HUD (Hud.qml, Reactor.qml, SettingsWindow.qml)
+tests/                      pytest suite (runs in CI on all three systems)
+packaging/                  PyInstaller spec, icon, Linux (nfpm), Windows (Inno Setup) files
+.github/workflows/          ci.yml (tests), release.yml (builds and publishes on a tag)
 ```
 
 ## Known limits
 
-- **Linux and X11 only.** The hotkey and always-on-top overlay depend on X11. Windows, macOS and Wayland are not supported.
+- **Linux needs X11.** The global shortcuts and the always-on-top overlay depend on it. Wayland is not supported.
+- **Windows and macOS builds are new.** The code runs there and the test suite runs on both in CI, but the author has only run Friday on Linux. Expect rough edges, especially the volume control on Windows and the microphone/accessibility permissions on macOS. Please report them.
+- **Packaged builds have a smaller tool toolbox.** Tools Friday writes for itself can use Python's standard library and the libraries bundled with the app (numpy, Pillow, psutil, mss...), but not packages you install separately. Running from source has no such limit.
+- **Tool isolation is weaker on Windows.** Generated tools still run in a separate process with a timeout, but Windows has no CPU or memory limits for them (Linux and macOS do).
 - **Cannot interrupt speech by voice.** The mic is muted while Friday speaks, to avoid hearing itself. Use the hotkey or right-click the HUD.
-- **English only.** The speech model and the voice are English.
+- **English voices.** The default voice is English. Other languages work for listening if you pick a multilingual speech model.
 - **Wake word matching.** Friday listens to every utterance and checks the text for "Friday", which uses CPU while idle. A dedicated wake-word model would be lighter.
 - **Search is keyword-based.** Memory lookup matches words, not meaning. "Browser" will not find a fact that only says "Firefox".
 - **Shell safety is rule-based.** See [Safety model](#safety-model).

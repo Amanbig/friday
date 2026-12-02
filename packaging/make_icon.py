@@ -42,8 +42,10 @@ def main() -> None:
     circle(d, 80, fill=(235, 245, 255, 255))
 
     out = Path(__file__).with_name("icon.png")
-    img.resize((512, 512), Image.LANCZOS).save(out)
-    print("wrote", out)
+    icon = img.resize((512, 512), Image.LANCZOS)
+    icon.save(out)
+    icon.save(out.with_suffix(".ico"), sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
+    print("wrote", out, "and", out.with_suffix(".ico"))
 
 
 if __name__ == "__main__":
