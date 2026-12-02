@@ -161,6 +161,7 @@ ApplicationWindow {
 
     Text {
         id: transcript
+        objectName: "transcriptText"
         anchors.top: stateLabel.bottom
         anchors.topMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
@@ -173,6 +174,26 @@ ApplicationWindow {
         text: bridge.transcript
         color: "#d8ecff"
         font.family: "monospace"; font.pixelSize: 14
+        Behavior on opacity { NumberAnimation { duration: 700 } }
+    }
+
+    // Old text fades out a few seconds after Friday goes idle, so nothing stays stuck on screen.
+    Timer {
+        id: fadeTimer
+        objectName: "fadeTimer"
+        interval: 8000
+        onTriggered: transcript.opacity = 0
+    }
+    Connections {
+        target: bridge
+        function onTranscriptChanged() {
+            transcript.opacity = 1
+            if (bridge.state === "idle") fadeTimer.restart()
+        }
+        function onStateChanged() {
+            if (bridge.state === "idle") fadeTimer.restart()
+            else { fadeTimer.stop(); transcript.opacity = 1 }
+        }
     }
 
     // Errors show here for a few seconds. Details are in the log file.

@@ -69,9 +69,7 @@ class Assistant:
             self.brain = Brain(llm, registry)
         else:
             self.brain.reconfigure(llm)
-        message = f"Using {llm.provider} / {llm.model}"
-        print(f"[friday] {message} | tools={len(registry.names())}", flush=True)
-        events.bus.publish("transcript", message)
+        print(f"[friday] Using {llm.provider} / {llm.model} | tools={len(registry.names())}", flush=True)
         return True
 
     def _apply_voice_settings(self) -> None:
@@ -96,8 +94,7 @@ class Assistant:
     def _on_settings_saved(self) -> None:
         hotkey.restart()
         self._apply_voice_settings()
-        if self.reload() and self.tts and self._speak_replies:
-            self.tts.say("Settings applied.")
+        self.reload()
 
     # ---- commands ----------------------------------------------------------
     def _on_voice_command(self, command: str) -> None:
