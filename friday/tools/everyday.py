@@ -90,18 +90,30 @@ def calculate(expression: str) -> str:
 
 
 # ---- web ------------------------------------------------------------------------------------
+SEARCH_ENGINES = ("auto", "duckduckgo", "brave", "startpage", "yahoo", "mojeek", "wikipedia")
+
+
 @tool
 def web_search(query: str, max_results: int = 5) -> str:
     """Search the web. Returns titles, links and short snippets. Use it for current facts, news, documentation, prices, or anything you are unsure about. Follow up with read_webpage to read a result."""
     from ddgs import DDGS
 
+    from friday.core import config
+
     max_results = max(1, min(int(max_results), 10))
-    try:
-        results = DDGS(timeout=12).text(query, max_results=max_results)
-    except Exception as exc:  # ddgs raises its own exception types for "no results", rate limits, timeouts
-        return f"Error: web search failed ({type(exc).__name__}: {str(exc)[:120]})."
+    engine = config.read_config().get("web", {}).get("search_engine", "auto")
+    results, error = [], None
+    # A single engine often refuses automated searches, so fall back to trying several ("auto").
+    for backend in dict.fromkeys([engine if engine in SEARCH_ENGINES else "auto", "auto"]):
+        try:
+            results = DDGS(timeout=12).text(query, max_results=max_results, backend=backend)
+        except Exception as exc:  # ddgs raises its own exception types for "no results", rate limits, timeouts
+            error = exc
+            continue
+        if results:
+            break
     if not results:
-        return "No results."
+        return f"Error: web search failed ({type(error).__name__}: {str(error)[:120]})." if error else "No results."
     return "\n\n".join(f"{i}. {r.get('title', '')}\n{r.get('href', '')}\n{r.get('body', '')}" for i, r in enumerate(results, 1))
 
 

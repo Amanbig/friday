@@ -23,6 +23,7 @@ ApplicationWindow {
 
     property var info: ({ providers: {}, provider_names: [], voices: [], stt_models: [],
                           stt_languages: [], text_bar_modes: [] })
+    readonly property var engines: ["auto", "duckduckgo", "brave", "startpage", "yahoo", "mojeek", "wikipedia"]
     readonly property var barLabels: ({ always: "Always visible", hotkey: "Show with a shortcut", hidden: "Hidden (voice only)" })
 
     function open() {
@@ -49,6 +50,7 @@ ApplicationWindow {
         fill(providerBox.currentText)
         roundsBox.value = info.max_tool_rounds
         shellBox.currentIndex = Math.max(0, ["risky", "changes", "always"].indexOf(info.shell_confirm))
+        searchBox.currentIndex = Math.max(0, engines.indexOf(info.search_engine))
 
         sttBox.model = info.stt_models
         sttBox.currentIndex = indexOr0(info.stt_models, info.stt_model)
@@ -184,7 +186,12 @@ ApplicationWindow {
             currentIndex: tabs.currentIndex
 
             // ---- General ----
-            ColumnLayout {
+            ScrollView {
+                id: tabScroll0
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll0.availableWidth
                 spacing: 4
                 FieldLabel { text: "Language model provider" }
                 ComboBox {
@@ -236,11 +243,25 @@ ApplicationWindow {
                     model: ["Only risky ones (deleting, admin rights, uninstalling...)", "Anything that changes the system", "Every command"]
                 }
                 Hint { text: "Commands such as rm -rf / are always refused. Every command is logged in the audit log." }
+                FieldLabel { text: "Web search engine" }
+                ComboBox {
+                    id: searchBox
+                    objectName: "searchBox"
+                    Layout.fillWidth: true
+                    model: ["Auto (tries several engines)", "DuckDuckGo", "Brave", "Startpage", "Yahoo", "Mojeek", "Wikipedia only"]
+                }
+                Hint { text: "No key needed. Single engines sometimes refuse automated searches; Friday then falls back to Auto." }
                 Item { Layout.fillHeight: true }
+            }
             }
 
             // ---- Voice (what Friday says and how) ----
-            ColumnLayout {
+            ScrollView {
+                id: tabScroll1
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll1.availableWidth
                 spacing: 4
                 FieldLabel { text: "Voice engine" }
                 ComboBox {
@@ -285,9 +306,15 @@ ApplicationWindow {
                 Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud"; Layout.topMargin: 8 }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---- Listening (what Friday hears) ----
-            ColumnLayout {
+            ScrollView {
+                id: tabScroll2
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll2.availableWidth
                 spacing: 4
                 FieldLabel { text: "Microphone" }
                 ComboBox { id: inBox; objectName: "inBox"; Layout.fillWidth: true }
@@ -303,9 +330,15 @@ ApplicationWindow {
                 Hint { text: "If it keeps mishearing 'Friday', add what it hears instead." }
                 Item { Layout.fillHeight: true }
             }
+            }
 
             // ---- Interface ----
-            ColumnLayout {
+            ScrollView {
+                id: tabScroll3
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll3.availableWidth
                 spacing: 4
                 FieldLabel { text: "Text bar" }
                 ComboBox { id: barBox; objectName: "barBox"; Layout.fillWidth: true }
@@ -317,6 +350,7 @@ ApplicationWindow {
                 Hint { text: "Leave a shortcut empty to turn it off. Shortcuts apply right after you save." }
                 Switch { id: autostartSwitch; objectName: "autostartSwitch"; text: "Start Friday when I log in"; Layout.topMargin: 12 }
                 Item { Layout.fillHeight: true }
+            }
             }
 
             // ---- Prompt ----
@@ -396,6 +430,7 @@ ApplicationWindow {
                         api_key: keyField.text,
                         max_tool_rounds: roundsBox.value,
                         shell_confirm: ["risky", "changes", "always"][shellBox.currentIndex],
+                        search_engine: engines[searchBox.currentIndex],
                         stt_model: sttBox.currentText,
                         stt_language: langBox.currentText,
                         tts_voice: voiceBox.editText,

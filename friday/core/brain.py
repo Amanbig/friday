@@ -138,13 +138,15 @@ class Brain:
             except Cancelled:  # stopped while the model was thinking: its answer is dropped when it arrives
                 return "Stopped."
 
-            entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
+            # With tool calls the content may be empty; send null then (strict APIs such as Gemini reject "").
+            entry: dict[str, Any] = {"role": "assistant", "content": msg.content or (None if msg.tool_calls else "")}
             if msg.tool_calls:
                 entry["tool_calls"] = [
                     {
                         "id": tc.id,
                         "type": "function",
-                        "function": {"name": tc.function.name, "arguments": tc.function.arguments},
+                        # A call without arguments may come back as "", which isn't valid JSON for the next request.
+                        "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"},
                     }
                     for tc in msg.tool_calls
                 ]

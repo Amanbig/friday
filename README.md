@@ -321,7 +321,13 @@ This is learning by retrieval, not model training. Nothing changes inside the LL
 With the default `ollama` provider, Ollama must be running with the model pulled. For cloud providers, check your internet connection. Open Settings to switch provider.
 
 **"The API key was rejected."**
-Paste the key again in Settings. Keys are stored in `~/.config/friday/.env`.
+Paste the key again in Settings, under the right provider (a Mistral key won't work for Gemini). Keys are stored in `~/.config/friday/.env`. Gemini reports a wrong key as error 400 rather than 401; Friday recognises that and shows this message too.
+
+**"The language model returned an error (400): ..."**
+The text after the colon is the provider's own reason. The full reply is in `friday.log`.
+
+**Web search finds nothing.**
+Search needs no key, but single engines sometimes refuse automated searches. Leave Settings > General > Web search engine on Auto, which tries several. If you pick one engine, Friday still falls back to Auto when it returns nothing.
 
 **Friday starts but says it has no language model.**
 No API key is set for the chosen provider. Friday opens Settings automatically. Add the key and press Save. No restart is needed.

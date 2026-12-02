@@ -494,7 +494,8 @@ def test_all_tool_schemas_are_strict_api_friendly():
     for schema in registry.schemas():
         params = schema["function"]["parameters"]
         assert schema["function"]["description"]
-        assert set(params["required"]) <= set(params["properties"])
+        assert set(params.get("required", [])) <= set(params["properties"])
+        assert params.get("required", None) != []  # Gemini-friendly: no empty "required" lists
         assert all("items" in p for p in params["properties"].values() if p["type"] == "array")
 
 
@@ -581,3 +582,88 @@ def test_stop_during_a_rate_limit_wait(monkeypatch):
     threading.Timer(0.3, lambda: events.bus.publish("stop", None)).start()
     start = __import__("time").monotonic()
     assert b.respond("hi") == "Stopped." and __import__("time").monotonic() - start < 3
+
+
+# ---- provider errors and request details --------------------------------------------------------------
+def _status_error(code, body_text):
+    import json as _json
+
+    import httpx2 as httpx
+    import openai
+
+    response = httpx.Response(code, text=body_text, request=httpx.Request("POST", "http://x"))
+    try:
+        body = _json.loads(body_text)
+    except ValueError:
+        body = None
+    cls = {400: openai.BadRequestError, 404: openai.NotFoundError}.get(code, openai.APIStatusError)
+    return cls(f"Error code: {code}", response=response, body=body)
+
+
+def test_gemini_bad_key_400_is_reported_as_a_rejected_key():
+    gemini = '[{"error": {"code": 400, "message": "Please pass a valid API key", "status": "INVALID_ARGUMENT"}}]'
+    assert errors.provider_message(_status_error(400, gemini)) == "Please pass a valid API key"
+    assert errors.describe(_status_error(400, gemini)) == "The API key was rejected. Check it in Settings."
+
+
+def test_other_provider_errors_include_their_reason():
+    tools = '{"error": {"message": "Function calling is not enabled for models/gemma-3-27b-it"}}'
+    assert "can't use tools" in errors.describe(_status_error(400, tools))
+    other = '{"error": {"message": "Request contains an invalid argument."}}'
+    assert errors.describe(_status_error(400, other)) == \
+        "The language model returned an error (400): Request contains an invalid argument."
+
+
+def test_history_is_valid_for_strict_apis():
+    from types import SimpleNamespace as NS
+
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    reg = ToolRegistry()
+
+    @reg.register
+    def ping() -> str:
+        """Ping."""
+        return "pong"
+
+    replies = [NS(content="", tool_calls=[NS(id="1", function=NS(name="ping", arguments=""))]),
+               NS(content="Pong.", tool_calls=None)]
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    return NS(choices=[NS(message=replies.pop(0))])
+
+    mem = Memory(":memory:")
+    b = Brain(LLMConfig("x", "http://x", "m", "k", 8), reg, client=Client, memory=mem, skills=SkillStore(mem))
+    assert b.respond("ping it") == "Pong."
+    call_turn = next(m for m in b.history if m.get("tool_calls"))
+    assert call_turn["content"] is None and call_turn["tool_calls"][0]["function"]["arguments"] == "{}"
+
+
+def test_web_search_falls_back_to_auto(monkeypatch, isolated_home):
+    import sys
+    import types
+
+    tried = []
+
+    class FakeDDGS:
+        def __init__(self, timeout):
+            pass
+
+        def text(self, query, max_results, backend):
+            tried.append(backend)
+            if backend != "auto":
+                raise RuntimeError("No results found.")
+            return [{"title": "T", "href": "https://x", "body": "B"}]
+
+    monkeypatch.setitem(sys.modules, "ddgs", types.SimpleNamespace(DDGS=FakeDDGS))
+    from friday.tools.everyday import web_search
+
+    assert settings.save({"search_engine": "duckduckgo"})[0]
+    assert web_search("anything").startswith("1. T") and tried == ["duckduckgo", "auto"]
+    assert not settings.save({"search_engine": "altavista"})[0]

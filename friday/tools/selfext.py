@@ -153,7 +153,7 @@ def _register(path: Path, name: str) -> str | None:
             "parameters": {
                 "type": "object",
                 "properties": {p["name"]: _param_schema(p["type"]) for p in info["params"]},
-                "required": [p["name"] for p in info["params"] if p["required"]],
+                **({"required": req} if (req := [p["name"] for p in info["params"] if p["required"]]) else {}),
             },
         },
     }

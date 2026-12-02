@@ -14,6 +14,11 @@ stop_hotkey = "<ctrl>+<shift>+<f12>"
 # | changes (anything that is not read-only) | always (every command).
 shell_confirm = "risky"
 
+[web]
+# Web search needs no key. "auto" tries several engines in turn (most reliable); you can prefer one of:
+# duckduckgo | brave | startpage | yahoo | mojeek | wikipedia. If it returns nothing, Friday falls back to auto.
+search_engine = "auto"
+
 [ui]
 text_bar = "always"                     # always | hotkey | hidden
 text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "hotkey"

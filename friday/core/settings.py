@@ -53,6 +53,7 @@ def get_state() -> dict:
         "max_tool_rounds": int(llm.get("max_tool_rounds", 8)),
         "stop_hotkey": config.stop_hotkey(data),
         "shell_confirm": data.get("control", {}).get("shell_confirm", "risky"),
+        "search_engine": data.get("web", {}).get("search_engine", "auto"),
         "text_bar": ui["text_bar"],
         "text_bar_hotkey": ui["text_bar_hotkey"],
         "stt_model": voice["stt_model"],
@@ -251,6 +252,11 @@ def save(values: dict) -> tuple[bool, str]:
 
     from friday.core.permissions import SHELL_POLICIES
 
+    from friday.tools.everyday import SEARCH_ENGINES
+
+    search_engine = str(values.get("search_engine", current["search_engine"])).strip()
+    if search_engine not in SEARCH_ENGINES:
+        return False, f"Search engine must be one of: {', '.join(SEARCH_ENGINES)}."
     shell_confirm = str(values.get("shell_confirm", current["shell_confirm"])).strip()
     if shell_confirm not in SHELL_POLICIES:
         return False, f"Shell confirmation must be one of: {', '.join(SHELL_POLICIES)}."
@@ -318,6 +324,7 @@ def save(values: dict) -> tuple[bool, str]:
     section["vision_model"] = vision_model
     _table(doc, "control")["stop_hotkey"] = stop_hotkey
     doc["control"]["shell_confirm"] = shell_confirm
+    _table(doc, "web")["search_engine"] = search_engine
     ui = _table(doc, "ui")
     ui["text_bar"], ui["text_bar_hotkey"] = text_bar, bar_hotkey
     voice = _table(doc, "voice")

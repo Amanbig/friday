@@ -33,6 +33,26 @@ def _log() -> logging.Logger:
     return _logger
 
 
+def provider_message(exc: BaseException) -> str:
+    """The reason an API gave for an error. Handles {"error": {"message"}}, {"message"} and Gemini's
+    list-wrapped [{"error": {...}}], which the OpenAI SDK doesn't unpack (it only says "Error code: 400")."""
+    body = getattr(exc, "body", None)
+    if isinstance(body, list) and body:
+        body = body[0]
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict) and inner.get("message"):
+            return str(inner["message"]).strip()
+        if isinstance(inner, str):
+            return inner.strip()
+    response = getattr(exc, "response", None)
+    try:
+        text = response.text if response is not None else ""
+    except Exception:
+        text = ""
+    return " ".join(text.split())[:200]
+
+
 def describe(exc: BaseException) -> str:
     """A short, plain sentence for the user (shown in the HUD and spoken)."""
     if isinstance(exc, UserFacingError):
@@ -42,8 +62,14 @@ def describe(exc: BaseException) -> str:
     except ImportError:  # pragma: no cover
         openai = None
     if openai is not None:
-        if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError):
-            return "The API key was rejected. Check it in Settings."
+        reason = provider_message(exc) if isinstance(exc, openai.APIStatusError) else ""
+        low = reason.lower()
+        if isinstance(exc, openai.AuthenticationError | openai.PermissionDeniedError) or (
+                "api key" in low and any(w in low for w in ("valid", "invalid", "pass", "missing", "expired"))):
+            return "The API key was rejected. Check it in Settings."  # Gemini says this with a 400
+        if any(w in low for w in ("function calling is not enabled", "does not support tools", "tool use is not supported",
+                                  "tools are not supported", "does not support function")):
+            return "This model can't use tools, and Friday needs them. Pick another model in Settings."
         if isinstance(exc, openai.RateLimitError):
             return "The language model is rate limiting me. Try again in a moment."
         if isinstance(exc, openai.NotFoundError):
@@ -53,7 +79,8 @@ def describe(exc: BaseException) -> str:
         if isinstance(exc, openai.APIConnectionError):
             return "I can't reach the language model. Check your internet, or that Ollama is running."
         if isinstance(exc, openai.APIStatusError):
-            return f"The language model returned an error ({exc.status_code})."
+            said = f": {reason[:160]}" if reason and reason != f"Error code: {exc.status_code}" else ""
+            return f"The language model returned an error ({exc.status_code}){said}"
     try:
         import sounddevice
 
@@ -80,6 +107,12 @@ def report(where: str, exc: BaseException | str, show: bool = True) -> str:
         if isinstance(exc, BaseException):
             message = describe(exc)
             detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+            response = getattr(exc, "response", None)
+            if response is not None:  # keep what the provider actually said (headers carry no secrets)
+                try:
+                    detail += f"\nresponse body: {response.text[:2000]}"
+                except Exception:
+                    pass
         else:
             message, detail = str(exc), str(exc)
         _log().error("[%s] %s\n%s", where, message, detail)

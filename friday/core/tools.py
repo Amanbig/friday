@@ -64,7 +64,7 @@ class ToolRegistry:
             "function": {
                 "name": fn.__name__,
                 "description": inspect.getdoc(fn) or fn.__name__,
-                "parameters": {"type": "object", "properties": props, "required": required},
+                "parameters": {"type": "object", "properties": props, **({"required": required} if required else {})},
             },
         }
 
