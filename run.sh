@@ -8,4 +8,4 @@ if [ -f .env ]; then
   set +a
 fi
 [ -x .venv/bin/python ] || { echo "Run ./setup.sh first."; exit 1; }
-exec .venv/bin/python main.py "$@"
+exec .venv/bin/python -m friday "$@"

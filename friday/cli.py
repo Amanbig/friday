@@ -1,4 +1,4 @@
-"""Friday entry point.
+"""Friday command line.
 
 Default: overlay + voice (wake word "Friday").
   --text         type commands in the terminal instead of using the mic

@@ -5,10 +5,12 @@ A voice-controlled assistant for your computer. It listens for "Friday", thinks 
 ## Setup
 
 ```
-./setup.sh          # venv, packages, voice and speech models
+./setup.sh          # uv sync, then downloads the voice and speech models
 ```
 
-Needs Linux with X11, Python 3.10+ and PortAudio (`sudo apt install libportaudio2`).
+Needs Linux with X11, [uv](https://docs.astral.sh/uv/), and PortAudio (`sudo apt install libportaudio2`). uv installs Python 3.11+ if you don't have it.
+
+Dependencies live in `pyproject.toml` and are pinned in `uv.lock`. Add one with `uv add <package>`.
 
 Pick an LLM in `config.toml`, then put the key in `.env`:
 
@@ -28,6 +30,7 @@ Pick an LLM in `config.toml`, then put the key in `.env`:
 ./run.sh --no-overlay     # no HUD
 ./run.sh --mute           # don't speak replies
 ./run.sh --demo           # HUD with fake data
+uv run friday             # same as ./run.sh, without loading .env
 ./install-autostart.sh    # start at login (--remove to undo)
 ```
 
@@ -71,7 +74,8 @@ This is learning by retrieval, not model training. Nothing changes in the LLM it
 ## Layout
 
 ```
-main.py                    entry point
+pyproject.toml, uv.lock    dependencies
+friday/cli.py              entry point (python -m friday)
 config.toml                provider, models, hotkey
 friday/core/               events, brain, memory, skills, permissions, voice in/out, vision
 friday/tools/              built-in tools, self-extension, generated/ (Friday's own tools)
