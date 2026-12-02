@@ -1,13 +1,20 @@
-"""Run the overlay. `--demo` cycles through states with fake audio levels."""
+"""Friday entry point.
+
+Default: overlay + voice (wake word "Friday").
+  --text         type commands in the terminal instead of using the mic
+  --no-overlay   run without the HUD (terminal / headless)
+  --mute         don't speak replies aloud
+  --demo         HUD only, with fake states and audio levels
+"""
 from __future__ import annotations
 
+import argparse
 import math
 import sys
 import threading
 import time
 
 from friday.core import events
-from friday.overlay.app import run
 
 
 def demo() -> None:
@@ -29,36 +36,89 @@ def demo() -> None:
                 time.sleep(0.04)
 
 
-if __name__ == "__main__":
-    if "--demo" in sys.argv:
-        threading.Thread(target=demo, daemon=True).start()
-    if "--voice" in sys.argv:
-        from friday.core.voice_input import VoiceInput
+def build_assistant(mute: bool):
+    """Create the brain and speech output. Returns a function that handles one command."""
+    from friday.core import hotkey
+    from friday.core.brain import Brain
+    from friday.core.config import load_llm_config
+    from friday.core.permissions import confirmation
+    from friday.core.tools import registry
+    import friday.tools  # noqa: F401  (registers built-in and generated tools)
 
+    config = load_llm_config()
+    brain = Brain(config, registry)
+    hotkey.start()
+
+    tts = None
+    if mute:
+        confirmation.set_speaker(lambda text: print(f"[friday asks] {text}", flush=True))
+    else:
         from friday.core.voice_output import VoiceOutput
 
-        from friday.core.brain import Brain
-        from friday.core.config import load_llm_config
-        from friday.core.permissions import confirmation
-        from friday.core.tools import registry
-        import friday.tools  # noqa: F401  (registers built-in tools)
-
-        from friday.core import hotkey
-
-        hotkey.start()
         tts = VoiceOutput()
         confirmation.set_speaker(tts.say)
-        brain = Brain(load_llm_config(), registry)
-
-        def handle(cmd: str) -> None:
-            reply = brain.respond(cmd)
-            print(f"[friday] {reply}", flush=True)
-            tts.say(reply)
-
-        def on_command(cmd: str) -> None:
-            print(f"[command] {cmd}", flush=True)
-            threading.Thread(target=handle, args=(cmd,), daemon=True).start()
-
         tts.say("Friday online.")
-        VoiceInput(on_command=on_command).start()
-    sys.exit(run())
+    print(f"[friday] provider={config.provider} model={config.model} tools={len(registry.names())}", flush=True)
+
+    def handle(command: str) -> None:
+        events.bus.publish("transcript", command)
+        reply = brain.respond(command)
+        print(f"[friday] {reply}", flush=True)
+        if tts:
+            tts.say(reply)
+        else:
+            events.bus.publish("transcript", reply)
+            events.bus.publish("state", events.IDLE)
+
+    return handle
+
+
+def stdin_loop(handle) -> None:
+    print("Type commands (Ctrl+D to quit).", flush=True)
+    for line in sys.stdin:
+        line = line.strip()
+        if line:
+            handle(line)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Friday voice assistant")
+    parser.add_argument("--text", action="store_true")
+    parser.add_argument("--no-overlay", action="store_true")
+    parser.add_argument("--mute", action="store_true")
+    parser.add_argument("--demo", action="store_true")
+    args = parser.parse_args()
+
+    handle = None
+    if args.demo:
+        threading.Thread(target=demo, daemon=True).start()
+    else:
+        handle = build_assistant(mute=args.mute)
+        if not args.text:
+            from friday.core.voice_input import VoiceInput
+
+            def on_command(cmd: str) -> None:
+                print(f"[command] {cmd}", flush=True)
+                threading.Thread(target=handle, args=(cmd,), daemon=True).start()
+
+            VoiceInput(on_command=on_command).start()
+
+    if args.no_overlay:
+        try:
+            if args.text and handle:
+                stdin_loop(handle)
+            else:
+                threading.Event().wait()
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    if args.text and handle:
+        threading.Thread(target=stdin_loop, args=(handle,), daemon=True).start()
+    from friday.overlay.app import run
+
+    return run()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
