@@ -91,7 +91,7 @@ ApplicationWindow {
         keyField.enabled = p.api_key_env !== ""
         keyField.placeholderText = p.api_key_env === "" ? "Not needed for this provider"
             : (p.has_key ? "Saved. Leave blank to keep it." : "Paste your API key")
-        if (p.api_key_env === "" || p.has_key) loadModels()   // no key yet: wait for the user to paste one
+        if (p.api_key_env === "" || p.has_key) loadModels(false)   // no key yet: wait for the user to paste one
     }
 
     // An editable combo box: offer `choices`, keep `value` (which may not be in the list) as the text.
@@ -103,10 +103,10 @@ ApplicationWindow {
         box.editText = value
     }
 
-    function loadModels() {
+    function loadModels(force) {
         modelStatus.color = "#5f7fa3"
         modelStatus.text = "Loading models from " + providerBox.currentText + "..."
-        bridge.fetchModels(providerBox.currentText, keyField.text)
+        bridge.fetchModels(providerBox.currentText, keyField.text, force === true)
     }
 
     Connections {
@@ -205,7 +205,7 @@ ApplicationWindow {
                     Button {
                         objectName: "loadModelsButton"
                         text: "Load models"
-                        onClicked: root.loadModels()
+                        onClicked: root.loadModels(true)
                     }
                 }
                 Label {

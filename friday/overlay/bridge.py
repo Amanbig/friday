@@ -142,14 +142,14 @@ class Bridge(QObject):
             events.bus.publish("settings_saved", None)
         return {"ok": ok, "message": message}
 
-    @Slot(str, str)
-    def fetchModels(self, provider: str, api_key: str) -> None:
+    @Slot(str, str, bool)
+    def fetchModels(self, provider: str, api_key: str, force: bool = False) -> None:
         """Ask the provider for its models in the background; the answer arrives as modelsFetched."""
         import threading
 
         def work() -> None:
             try:
-                found, error = settings.list_models(provider, api_key), ""
+                found, error = settings.list_models(provider, api_key, force), ""
             except Exception as exc:
                 from friday.core import errors
 

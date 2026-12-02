@@ -66,6 +66,14 @@ def describe(exc: BaseException) -> str:
     return f"Something went wrong ({type(exc).__name__}). Details are in the log."
 
 
+def log_info(message: str) -> None:
+    """A diagnostic line in friday.log (not shown to the user)."""
+    try:
+        _log().info(message)
+    except Exception:
+        pass
+
+
 def report(where: str, exc: BaseException | str, show: bool = True) -> str:
     """Log an error with its traceback, print it, and show it in the HUD. Never raises."""
     try:

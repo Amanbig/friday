@@ -496,3 +496,88 @@ def test_all_tool_schemas_are_strict_api_friendly():
         assert schema["function"]["description"]
         assert set(params["required"]) <= set(params["properties"])
         assert all("items" in p for p in params["properties"].values() if p["type"] == "array")
+
+
+# ---- rate limits ---------------------------------------------------------------------------------
+def _rate_limited(headers=None):
+    import httpx2 as httpx
+    import openai
+
+    response = httpx.Response(429, headers=headers or {}, request=httpx.Request("POST", "http://x"))
+    return openai.RateLimitError("Rate limit exceeded", response=response, body=None)
+
+
+def _brain_with(replies, monkeypatch, waits=(0.05, 0.05, 0.05)):
+    from types import SimpleNamespace as NS
+
+    from friday.core import brain as brain_mod
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    monkeypatch.setattr(brain_mod, "RATE_LIMIT_WAITS", waits)
+    monkeypatch.setattr(brain_mod, "MAX_GAP_S", 0.2)
+    calls = []
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    calls.append(__import__("time").monotonic())
+                    reply = replies.pop(0)
+                    if isinstance(reply, Exception):
+                        raise reply
+                    return NS(choices=[NS(message=NS(content=reply, tool_calls=None))])
+
+    mem = Memory(":memory:")
+    b = brain_mod.Brain(LLMConfig("mistral", "http://x", "m-small", "k", 8), ToolRegistry(), client=Client,
+                        memory=mem, skills=SkillStore(mem))
+    return b, calls
+
+
+def test_rate_limit_is_waited_out(monkeypatch):
+    b, calls = _brain_with([_rate_limited(), _rate_limited(), "Done."], monkeypatch)
+    assert b.respond("hi") == "Done." and len(calls) == 3
+
+
+def test_zero_allowance_fails_fast_with_a_clear_message(monkeypatch):
+    b, calls = _brain_with([_rate_limited({"x-ratelimit-limit-req-minute": "0"})], monkeypatch)
+    reply = b.respond("hi")
+    assert len(calls) == 1 and "allows no requests for m-small" in reply
+
+
+def test_rate_limit_gives_up_with_advice(monkeypatch):
+    b, calls = _brain_with([_rate_limited()] * 4, monkeypatch)
+    reply = b.respond("hi")
+    assert len(calls) == 4 and "kept refusing" in reply and "another model" in reply
+
+
+def test_provider_wait_hint_is_used():
+    from friday.core.brain import _hinted_wait
+
+    assert _hinted_wait({"retry-after": "7"}) == 7
+    assert _hinted_wait({"x-ratelimit-reset-requests": "1500ms"}) == 1.5
+    assert _hinted_wait({}) is None
+
+
+def test_requests_are_paced_after_a_rate_limit(monkeypatch):
+    from friday.core import brain as brain_mod
+
+    b, calls = _brain_with([_rate_limited(), "one", "two"], monkeypatch)
+    monkeypatch.setattr(brain_mod, "MAX_GAP_S", 1.0)
+    assert b.respond("a") == "one"
+    gap_after_success = b._gap  # 1.0 after the limit, eased to 0.7 by the success
+    assert b.respond("b") == "two"
+    assert calls[1] - calls[0] >= 0.95                   # the retry waited for the gap
+    assert calls[2] - calls[1] >= gap_after_success * 0.95  # the next request was spaced out too
+
+
+def test_stop_during_a_rate_limit_wait(monkeypatch):
+    import threading
+
+    from friday.core import events
+
+    b, calls = _brain_with([_rate_limited(), "late"], monkeypatch, waits=(10.0,))
+    threading.Timer(0.3, lambda: events.bus.publish("stop", None)).start()
+    start = __import__("time").monotonic()
+    assert b.respond("hi") == "Stopped." and __import__("time").monotonic() - start < 3

@@ -100,7 +100,11 @@ def _capabilities(card: dict) -> tuple[bool | None, bool | None, bool]:
     return None, None, True
 
 
-def list_models(provider: str, api_key: str = "") -> dict:
+_MODEL_CACHE: dict[tuple, tuple[float, dict]] = {}
+MODEL_CACHE_S = 600  # free plans count every request, including this one, so don't ask more than needed
+
+
+def list_models(provider: str, api_key: str = "", force: bool = False) -> dict:
     """Ask a provider which models it offers (OpenAI-style GET /models). Raises on network or auth errors.
 
     Returns {"models": chat models that can use tools (or unknown), "vision": models that can read images
@@ -116,6 +120,13 @@ def list_models(provider: str, api_key: str = "") -> dict:
     key = api_key.strip() or (os.environ.get(key_env, "") if key_env else "not-needed")
     if not key:
         raise ValueError(f"Enter the {provider} API key first.")
+    import hashlib
+    import time
+
+    cache_key = (provider, p["base_url"], hashlib.sha256(key.encode()).hexdigest())
+    cached = _MODEL_CACHE.get(cache_key)
+    if cached and not force and time.monotonic() - cached[0] < MODEL_CACHE_S:
+        return cached[1]
     client = OpenAI(base_url=p["base_url"], api_key=key, timeout=20, max_retries=0)
     chat, vision = set(), set()
     for model in client.models.list():
@@ -131,7 +142,9 @@ def list_models(provider: str, api_key: str = "") -> dict:
         if sees is not False:
             vision.add(mid)
     order = lambda ids: sorted(ids, key=str.lower)  # noqa: E731
-    return {"models": order(chat), "vision": order(vision)}
+    result = {"models": order(chat), "vision": order(vision)}
+    _MODEL_CACHE[cache_key] = (time.monotonic(), result)
+    return result
 
 
 def _validate_hotkey(combo: str) -> str | None:

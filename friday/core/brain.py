@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from typing import Any
 
 from friday.core import events
@@ -16,8 +17,10 @@ from friday.core.tools import ToolRegistry
 MAX_HISTORY = 24  # messages kept besides the system prompt
 LLM_TIMEOUT_S = 45     # per attempt
 LLM_RETRIES = 0        # retries are handled in _ask_model, so rate limits can be waited out properly
-RATE_LIMIT_TRIES = 3
-RATE_LIMIT_MAX_WAIT_S = 20
+# Free plans often limit requests per MINUTE and don't say how long to wait, so waits grow to cover a minute.
+RATE_LIMIT_WAITS = (5.0, 15.0, 30.0)  # seconds before the 2nd, 3rd and 4th try, when the provider gives no hint
+RATE_LIMIT_MAX_WAIT_S = 60
+MAX_GAP_S = 30.0                      # after a rate limit, requests are spaced out by up to this much
 
 
 class Cancelled(Exception):
@@ -45,6 +48,8 @@ class Brain:
         self.history: list[dict] = []
         self._lock = threading.Lock()  # one request at a time
         self._cancel = threading.Event()
+        self._gap = 0.0           # seconds between requests; grows after a rate limit, shrinks after successes
+        self._last_request = 0.0
         events.bus.subscribe("stop", lambda _=None: self.cancel())
 
     def cancel(self) -> None:
@@ -166,35 +171,54 @@ class Brain:
         return prompt.replace("{address_as}", address) + "\n\n" + environment()
 
     def _ask_model(self, kwargs: dict):
-        """Call the model. Waits out rate limits (as long as the provider asks, a few times) and retries
-        one dropped connection. Stop cancels at once, including while waiting."""
+        """Call the model. Rate limits are waited out (as long as the provider asks, or growing waits that cover
+        a per-minute limit) and later requests are spaced out so a multi-step task stops tripping the limit.
+        One dropped connection is retried. Stop cancels at once, including while waiting."""
         import openai
 
         attempt = 0
         while True:
             attempt += 1
+            self._pace()
+            self._last_request = time.monotonic()
             try:
-                return self._ask_model_once(kwargs)
+                msg = self._ask_model_once(kwargs)
+                self._gap = self._gap * 0.7 if self._gap > 0.5 else 0.0  # ease off again after successes
+                return msg
             except openai.RateLimitError as exc:
-                if attempt >= RATE_LIMIT_TRIES:
-                    raise
-                wait = self._retry_after(exc, default=2.0 * attempt)
+                headers = _rate_headers(exc)
+                errors.log_info(f"rate limited by {self.config.provider}/{self.config.model} "
+                                f"(try {attempt}); headers: {headers or 'none'}")
+                if any(k.startswith("x-ratelimit-limit") and v.strip() == "0" for k, v in headers.items()):
+                    raise errors.UserFacingError(
+                        f"{self.config.provider} allows no requests for {self.config.model} on your plan. "
+                        "Pick another model in Settings > General.") from exc
+                if attempt > len(RATE_LIMIT_WAITS):
+                    raise errors.UserFacingError(
+                        f"{self.config.provider} kept refusing requests for {self.config.model} (rate limit). Free plans "
+                        "allow only a few requests a minute, and some models none. Wait a minute, or pick another "
+                        "model in Settings.") from exc
+                wait = _hinted_wait(headers) or RATE_LIMIT_WAITS[attempt - 1]
+                self._gap = min(max(self._gap * 2, 3.0), MAX_GAP_S)
             except (openai.APIConnectionError, openai.InternalServerError):
                 if attempt >= 2:
                     raise
                 wait = 1.0
-            for left in range(int(wait + 0.999), 0, -1):  # countdown in the HUD; Stop works throughout
-                events.bus.publish("transcript", f"{self.config.provider} is busy (rate limit). Retrying in {left}s...")
-                if self._cancel.wait(1.0):
-                    raise Cancelled()
+            self._countdown(wait, f"{self.config.provider} is busy (rate limit). Retrying in {{left}}s...")
 
-    @staticmethod
-    def _retry_after(exc, default: float) -> float:
-        try:
-            value = float(exc.response.headers.get("retry-after", default))
-        except (AttributeError, TypeError, ValueError):
-            value = default
-        return max(1.0, min(value, RATE_LIMIT_MAX_WAIT_S))
+    def _pace(self) -> None:
+        """After a rate limit, keep requests at least `_gap` seconds apart."""
+        wait = self._last_request + self._gap - time.monotonic()
+        if wait > 0.05:
+            self._countdown(wait, "Pacing requests to stay under the rate limit... {left}s")
+
+    def _countdown(self, seconds: float, message: str) -> None:
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:  # shown in the HUD; Stop works throughout
+            if left >= 1.5:
+                events.bus.publish("transcript", message.format(left=int(left + 0.999)))
+            if self._cancel.wait(min(1.0, left)):
+                raise Cancelled()
 
     def _ask_model_once(self, kwargs: dict):
         """Call the model on a worker thread so Stop takes effect at once instead of after the request ends."""
@@ -236,3 +260,29 @@ class Brain:
         while cut < len(self.history) and self.history[cut]["role"] != "user":
             cut += 1
         self.history = self.history[cut:]
+
+
+def _rate_headers(exc) -> dict[str, str]:
+    """The rate-limit related response headers (no secrets in these), lower-cased."""
+    try:
+        items = exc.response.headers.items()
+    except AttributeError:
+        return {}
+    return {k.lower(): v for k, v in items if "ratelimit" in k.lower() or k.lower() == "retry-after"}
+
+
+def _hinted_wait(headers: dict[str, str]) -> float | None:
+    """Seconds to wait if the provider said: Retry-After, or a reset time in the x-ratelimit-* headers."""
+    for key in ("retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset", "ratelimit-reset"):
+        value = headers.get(key, "").strip().lower()
+        if not value:
+            continue
+        try:
+            seconds = float(value.rstrip("s")) if not value.endswith("ms") else float(value[:-2]) / 1000
+        except ValueError:
+            continue
+        if seconds > 1e9:  # a Unix timestamp
+            seconds -= time.time()
+        if seconds > 0:
+            return max(1.0, min(seconds, RATE_LIMIT_MAX_WAIT_S))
+    return None
