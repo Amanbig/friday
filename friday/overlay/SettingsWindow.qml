@@ -171,7 +171,9 @@ ApplicationWindow {
                 ComboBox { id: voiceBox; objectName: "voiceBox"; Layout.fillWidth: true; editable: true }
                 Hint {
                     text: "Installed: " + (info.installed_voices && info.installed_voices.length ? info.installed_voices.join(", ") : "none yet")
-                          + ". Others download when you save. Browse voices at huggingface.co/rhasspy/piper-voices."
+                          + ". Others download when you save.\nFemale: en_GB-jenny_dioco-medium (default), en_GB-alba-medium, en_US-amy-medium, en_US-lessac-medium."
+                          + "\nMale: en_GB-alan-medium, en_GB-northern_english_male-medium, en_US-ryan-medium, en_US-joe-medium."
+                          + "\nMore at huggingface.co/rhasspy/piper-voices."
                 }
                 FieldLabel { text: "Speech speed: " + speedSlider.value.toFixed(2) + "x" }
                 Slider { id: speedSlider; objectName: "speedSlider"; Layout.fillWidth: true; from: 0.6; to: 1.6; stepSize: 0.05 }

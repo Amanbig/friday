@@ -89,7 +89,7 @@ TEXT_BAR_MODES = ("always", "hotkey", "hidden")
 VOICE_DEFAULTS = {
     "stt_model": "base.en",      # speech recognition (faster-whisper model name)
     "stt_language": "en",        # "en" or "auto"
-    "tts_voice": "en_GB-alan-medium",
+    "tts_voice": "en_GB-jenny_dioco-medium",   # female; male voices are in Settings
     "wake_words": ["friday", "fry day", "fri day"],
     "speak_replies": True,
     "tts_speed": 1.0,            # 1.0 = normal

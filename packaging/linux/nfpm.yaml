@@ -1,0 +1,49 @@
+# Builds the .deb and .rpm from the PyInstaller bundle in dist/Friday.
+#   VERSION=1.2.3 nfpm package -f packaging/linux/nfpm.yaml -p deb -t out/
+name: friday
+arch: ${ARCH}            # amd64 or arm64
+platform: linux
+version: ${VERSION}      # semver; pre-releases such as 1.2.3-rc.1 become 1.2.3~rc.1 in deb/rpm
+section: utils
+priority: optional
+maintainer: Friday <noreply@github.com>
+description: |
+  Voice-controlled assistant for your computer.
+  Say "Friday", give a command, and it acts: open apps, run commands, read the screen,
+  and write new tools for itself. Models download on first run.
+homepage: https://github.com/Amanbig/friday
+
+contents:
+  - src: dist/Friday/
+    dst: /opt/friday/
+    type: tree
+  - src: /opt/friday/Friday
+    dst: /usr/bin/friday
+    type: symlink
+  - src: packaging/linux/friday.desktop
+    dst: /usr/share/applications/friday.desktop
+  - src: packaging/icon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/friday.png
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+
+overrides:
+  deb:
+    depends:
+      - libportaudio2
+      - libxcb-cursor0
+      - libxkbcommon-x11-0
+      - libegl1
+      - libgl1
+      - libfontconfig1
+      - libdbus-1-3
+  rpm:
+    depends:
+      - portaudio
+      - xcb-util-cursor
+      - libxkbcommon-x11
+      - mesa-libEGL
+      - mesa-libGL
+      - fontconfig
+      - dbus-libs

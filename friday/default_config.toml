@@ -18,7 +18,7 @@ text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "ho
 [voice]
 stt_model = "base.en"          # tiny.en | base.en | small.en | medium.en | tiny | base | small | medium
 stt_language = "en"            # en | auto (auto needs a model without ".en")
-tts_voice = "en_GB-alan-medium"   # any Piper voice id; downloaded on first use
+tts_voice = "en_GB-jenny_dioco-medium"   # female. Any Piper voice id works; downloaded on first use
 wake_words = ["friday", "fry day", "fri day"]
 speak_replies = true
 tts_speed = 1.0                 # 0.6 (slow) .. 1.6 (fast)

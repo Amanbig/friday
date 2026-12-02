@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Friday
+GenericName=Voice Assistant
+Comment=Voice-controlled assistant for your computer
+Exec=friday
+Icon=friday
+Terminal=false
+Categories=Utility;
+Keywords=assistant;voice;jarvis;
+StartupNotify=false

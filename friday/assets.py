@@ -9,7 +9,7 @@ import urllib.request
 
 from friday.core import config, paths
 
-DEFAULT_VOICE = "en_GB-alan-medium"
+DEFAULT_VOICE = "en_GB-jenny_dioco-medium"  # female voice, as in the films
 VOICE_ID_RE = re.compile(r"^([a-z]{2})_([A-Z]{2})-([a-z0-9_]+)-(x_low|low|medium|high)$")
 VOICE_BASE = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
@@ -18,7 +18,7 @@ def voice_url(voice_id: str, ext: str) -> str:
     """Download URL for a Piper voice id such as 'en_US-lessac-medium'."""
     m = VOICE_ID_RE.match(voice_id)
     if not m:
-        raise ValueError(f"'{voice_id}' is not a Piper voice id (example: en_GB-alan-medium).")
+        raise ValueError(f"'{voice_id}' is not a Piper voice id (example: en_GB-jenny_dioco-medium).")
     lang, country, name, quality = m.groups()
     return f"{VOICE_BASE}/{lang}/{lang}_{country}/{name}/{quality}/{voice_id}.{ext}"
 

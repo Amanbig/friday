@@ -20,9 +20,10 @@ STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "sm
 STT_LANGUAGES = ["en", "auto"]
 # Voices offered in the picker (any valid Piper voice id can also be typed in).
 SUGGESTED_VOICES = [
-    "en_GB-alan-medium", "en_GB-northern_english_male-medium", "en_GB-alba-medium",
-    "en_GB-jenny_dioco-medium", "en_US-lessac-medium", "en_US-ryan-medium",
-    "en_US-amy-medium", "en_US-joe-medium",
+    # female
+    "en_GB-jenny_dioco-medium", "en_GB-alba-medium", "en_US-amy-medium", "en_US-lessac-medium",
+    # male
+    "en_GB-alan-medium", "en_GB-northern_english_male-medium", "en_US-ryan-medium", "en_US-joe-medium",
 ]
 MAX_PROMPT_CHARS = 8000
 
@@ -198,7 +199,7 @@ def save(values: dict) -> tuple[bool, str]:
         return False, f"{stt_model} only understands English. Pick a model without '.en' for auto language."
     tts_voice = str(values.get("tts_voice", current["tts_voice"])).strip()
     if not assets.VOICE_ID_RE.match(tts_voice):
-        return False, "Voice must be a Piper voice id, like en_GB-alan-medium."
+        return False, "Voice must be a Piper voice id, like en_GB-jenny_dioco-medium."
     wake_words = _parse_wake_words(values.get("wake_words", current["wake_words"]))
     if isinstance(wake_words, str):
         return False, wake_words

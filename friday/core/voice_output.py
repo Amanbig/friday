@@ -12,7 +12,7 @@ import sounddevice as sd
 
 from friday.core import audio as audio_devices, errors, events, paths
 
-DEFAULT_MODEL = paths.models_dir() / "piper" / "en_GB-alan-medium.onnx"
+DEFAULT_MODEL = paths.models_dir() / "piper" / "en_GB-jenny_dioco-medium.onnx"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 _TAIL_S = 0.4  # keep the mic muted briefly after playback to skip echo
 
