@@ -889,3 +889,16 @@ def test_release_body_for_releases_and_prereleases():
     assert pre.startswith("> **Pre-release**") and f"Friday-Setup-{latest}-rc.1.exe" in pre
     with pytest.raises(FileNotFoundError):
         notes.notes_file("99.0.0")
+
+
+def test_windows_autostart_uses_pythonw(tmp_path, monkeypatch):
+    """Started at login with python.exe, Friday would open a console window every time; pythonw.exe doesn't."""
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    (scripts / "python.exe").write_text("")
+    (scripts / "pythonw.exe").write_text("")
+    monkeypatch.setattr(autostart.sys, "platform", "win32")
+    monkeypatch.setattr(autostart.sys, "executable", str(scripts / "python.exe"))
+    assert autostart.launch_command() == [str(scripts / "pythonw.exe"), "-m", "friday"]
+    (scripts / "pythonw.exe").unlink()  # no pythonw next to it: keep python.exe
+    assert autostart.launch_command() == [str(scripts / "python.exe"), "-m", "friday"]

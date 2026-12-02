@@ -50,33 +50,42 @@ To check an install, run `friday --selftest` (on Windows: `Friday.exe --selftest
 
 ## Run from source
 
-Works the same on every system. You need [uv](https://docs.astral.sh/uv/) and git.
+You need git and [uv](https://docs.astral.sh/uv/), which installs Python 3.11+ and all packages for you. Each
+system has its own scripts in [`scripts/`](scripts/):
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Install uv | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | same, or `brew install uv` | `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 \| iex"` |
+| Extra system library | PortAudio: `sudo apt install libportaudio2` (dnf/pacman/zypper: `portaudio`) | none | none |
+| Set up | `scripts/linux/setup.sh` | `scripts/macos/setup.sh` | double-click `scripts\windows\setup.bat`, or `scripts\windows\setup.ps1` |
+| Start | `scripts/linux/run.sh` | `scripts/macos/run.sh` | double-click `scripts\windows\run.bat` (no console), or `scripts\windows\run.ps1` |
+| Start at login | `scripts/linux/autostart.sh` | `scripts/macos/autostart.sh` | `scripts\windows\autostart.ps1` |
+| Undo start at login | `... autostart.sh --remove` | `... autostart.sh --remove` | `... autostart.ps1 -Remove` |
 
 ```bash
 git clone https://github.com/Amanbig/friday.git && cd friday
-uv sync                                 # Python, packages (uv installs Python 3.11+ if needed)
-uv run python -m friday.assets          # downloads the voice and speech models (optional: first run does it too)
-uv run friday                           # voice + HUD
+scripts/linux/setup.sh          # or the macOS / Windows one: packages, then the voice and speech models
+scripts/linux/run.sh            # voice + HUD. Right-click the HUD > Settings to add an API key
 ```
 
-On Linux you also need PortAudio (`sudo apt install libportaudio2`), and there are shortcuts: `./setup.sh` does the steps above, and `./run.sh` starts it.
+The setup scripts are safe to re-run. They check what's missing (uv, and PortAudio on Linux) and say how to
+install it. They also create your config (see [Configuration](#configuration)). Add `--no-models` (`-NoModels` on
+Windows) to skip the model download, and Friday fetches the models the first time it needs them.
+
+Without the scripts, the same steps work on any system:
 
 ```bash
-sudo apt install libportaudio2          # Debian/Ubuntu system audio library
-curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv, if you don't have it
-
-git clone https://github.com/Amanbig/friday.git && cd friday
-curl -LsSf https://astral.sh/uv/install.sh | sh   # install uv, if you don't have it
-
-git clone https://github.com/Amanbig/friday.git && cd friday
-./setup.sh                              # installs packages, downloads voice + speech models
-
-./run.sh                                # voice + HUD. Right-click the HUD > Settings to add an API key
+uv sync                          # packages
+uv run python -m friday.assets   # voice and speech models (optional: the first run downloads them too)
+uv run friday                    # start
 ```
 
-On first run, if no key is set, Friday still starts and opens Settings for you. Type into the box at the bottom of the HUD to try it before using the mic, or run `./run.sh --text` for a terminal-only session.
+On first run, if no key is set, Friday still starts and opens Settings for you. Type into the box at the bottom of
+the HUD to try it before using the mic, or run `uv run friday --text` for a terminal-only session.
 
-`setup.sh` is safe to re-run. It also creates your config in `~/.config/friday/` (see [Configuration](#configuration)).
+**macOS:** allow microphone access when asked. For the global shortcuts, add your terminal (or Friday) under System
+Settings > Privacy & Security > Accessibility and Input Monitoring. **Windows:** allow microphone access if asked
+(Settings > Privacy > Microphone).
 
 ## Requirements
 
@@ -127,8 +136,8 @@ New providers added in later versions appear in your existing config automatical
 Changes in Settings apply immediately, with no restart. To switch for one run only:
 
 ```bash
-FRIDAY_PROVIDER=groq ./run.sh
-FRIDAY_PROVIDER=groq FRIDAY_MODEL=openai/gpt-oss-20b ./run.sh
+FRIDAY_PROVIDER=groq uv run friday
+FRIDAY_PROVIDER=groq FRIDAY_MODEL=openai/gpt-oss-20b uv run friday
 ```
 
 Which should you pick? The cloud models are far better at choosing the right tool and at writing new tools. A small local model (3B) on a modest machine is slow and makes more mistakes with tool calls. Start with a cloud model, and move to a local one if privacy matters more than quality.
@@ -137,27 +146,28 @@ If you use a cloud provider, your spoken commands (as text), tool results, and a
 
 ## Running it
 
-```bash
-./run.sh                  # voice + HUD (the normal mode)
-./run.sh --text           # type commands in the terminal instead of using the mic
-./run.sh --no-overlay     # no HUD
-./run.sh --mute           # don't speak replies (confirmation questions print instead)
-./run.sh --demo           # HUD only, with fake states, to see the visuals
-uv run friday             # same as ./run.sh
-friday --paths            # (inside the virtualenv) show where config and data live
-python -m friday          # same, from inside the virtualenv
-```
-
-Flags combine, for example `./run.sh --text --no-overlay --mute` for a terminal-only session.
-
-**Start at login:**
+The examples use `uv run friday`, which works on every system from the project folder. The run scripts in
+`scripts/` accept the same options, and an installed copy is just `friday` (`Friday.exe` on Windows).
 
 ```bash
-./install-autostart.sh            # adds ~/.config/autostart/friday.desktop
-./install-autostart.sh --remove   # undo
+uv run friday                  # voice + HUD (the normal mode)
+uv run friday --text           # type commands in the terminal instead of using the mic
+uv run friday --no-overlay     # no HUD
+uv run friday --mute           # don't speak replies (confirmation questions print instead)
+uv run friday --demo           # HUD only, with fake states, to see the visuals
+uv run friday --paths          # show where config, keys, data and Friday's own tools are stored
+uv run friday --selftest       # check that every part of this install works
+uv run friday --version
 ```
 
-**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday greets you ("Good afternoon, sir. All systems online."). Change how it addresses you in Settings > Voice. The text box works straight away.
+Flags combine, for example `uv run friday --text --no-overlay --mute` for a terminal-only session.
+
+**Start at login:** Settings > Interface > "Start Friday when I log in", the autostart script for your system (see
+[Run from source](#run-from-source)), or `uv run friday --install-autostart` (`--remove-autostart` to undo). On
+Linux this adds `~/.config/autostart/friday.desktop`, on macOS a LaunchAgent, and on Windows an entry under
+`HKCU\...\Run` that starts without a console window.
+
+**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday greets you ("Good afternoon, sir. All systems online."). Change how she addresses you in Settings > Personality. The text box works straight away.
 
 ## Using it
 
@@ -377,7 +387,7 @@ The HUD banner gives a short reason. The full traceback is in `~/.local/share/fr
 - Check the mic works: `arecord -d 3 test.wav && aplay test.wav`.
 - Make sure the right input is the system default (`pavucontrol` or your sound settings).
 - Speak after the HUD says `Say "Friday" to wake me.` The first half-minute is model loading.
-- Whisper sometimes mishears the name. Run `./run.sh --text` first to confirm the rest works, then add what it hears (for example `fry day`) as an extra wake word in Settings > Voice.
+- Whisper sometimes mishears the name. Run `uv run friday --text` first to confirm the rest works, then add what it hears (for example `fry day`) as an extra wake word in Settings > Voice.
 - In a noisy room, the one-second noise calibration at startup can set the threshold too high. Restart Friday in a quiet moment.
 
 **No sound from Friday.**
@@ -387,7 +397,7 @@ Check your default output device, and that `--mute` isn't set. The voice downloa
 The global hotkey needs X11. You can still stop Friday by voice or by right-clicking the HUD.
 
 **The HUD doesn't appear.**
-Run `./run.sh --demo` to test it alone. Errors loading it are printed to the terminal. On Wayland, the always-on-top overlay is not reliable. Use an X11 session, or `--no-overlay`.
+Run `uv run friday --demo` to test it alone. Errors loading it are printed to the terminal. On Wayland, the always-on-top overlay is not reliable. Use an X11 session, or `--no-overlay`.
 
 **"Error: no vision model is configured."**
 Set the vision model for your provider in Settings. For Ollama, run `ollama pull moondream` first.
@@ -398,7 +408,7 @@ Say "no, I meant ..." so it learns. If a small local model keeps failing, try a 
 **A message about unauthenticated requests to the HF Hub.**
 Harmless. It appears when downloading the speech model without a Hugging Face token.
 
-**Reset everything.** Delete `~/.local/share/friday/memory/friday.db` to clear memory and skills. Delete `~/.local/share/friday/logs/` to clear the logs. To remove tools Friday created, delete the `.py` files in `~/.local/share/friday/tools/`. To start over completely, delete `~/.config/friday` and `~/.local/share/friday` (this also deletes the downloaded voice, so run `./setup.sh` again).
+**Reset everything.** Delete `~/.local/share/friday/memory/friday.db` to clear memory and skills. Delete `~/.local/share/friday/logs/` to clear the logs. To remove tools Friday created, delete the `.py` files in `~/.local/share/friday/tools/`. To start over completely, delete `~/.config/friday` and `~/.local/share/friday` (this also deletes the downloaded voice, so run your setup script again, or just start Friday and it downloads them).
 
 ## Extending it
 
@@ -473,9 +483,7 @@ The Linux packages come from `packaging/linux/nfpm.yaml` ([nfpm](https://nfpm.go
 
 ```
 pyproject.toml, uv.lock     dependencies
-setup.sh                    one-time setup
-run.sh                      start Friday
-install-autostart.sh        start at login
+scripts/linux|macos|windows/  setup, run and autostart scripts for each system
 
 friday/cli.py               entry point (python -m friday)
 friday/autostart.py         start-at-login for Linux, macOS and Windows

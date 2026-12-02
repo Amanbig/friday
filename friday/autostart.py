@@ -15,7 +15,12 @@ def launch_command() -> list[str]:
     """How to start this install: the packaged executable, or the current Python running the module."""
     if getattr(sys, "frozen", False):
         return [sys.executable]
-    return [sys.executable, "-m", "friday"]
+    python = Path(sys.executable)
+    if sys.platform == "win32" and python.name.lower() == "python.exe":
+        windowless = python.with_name("pythonw.exe")  # starts without a console window at every login
+        if windowless.exists():
+            python = windowless
+    return [str(python), "-m", "friday"]
 
 
 # ---- Linux: XDG autostart entry ----------------------------------------------

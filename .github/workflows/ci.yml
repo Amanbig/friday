@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: Tests (${{ matrix.os }})
+    name: Scripts and tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -36,7 +36,44 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libportaudio2 libegl1 libgl1 libxkbcommon0 libxcb-cursor0 libfontconfig1 libdbus-1-3
 
-      - name: Install
+      # The setup and run scripts users follow on each system, so they are tested on real Linux, macOS and
+      # Windows machines. Models are skipped to save time and bandwidth (the app downloads them on first run).
+      - name: Setup and run scripts (Linux)
+        if: runner.os == 'Linux'
+        env:
+          FRIDAY_CONFIG_DIR: ${{ runner.temp }}/friday-config
+          FRIDAY_DATA_DIR: ${{ runner.temp }}/friday-data
+        run: |
+          scripts/linux/setup.sh --no-models
+          scripts/linux/run.sh --version
+          scripts/linux/run.sh --selftest
+
+      - name: Setup and run scripts (macOS)
+        if: runner.os == 'macOS'
+        env:
+          FRIDAY_CONFIG_DIR: ${{ runner.temp }}/friday-config
+          FRIDAY_DATA_DIR: ${{ runner.temp }}/friday-data
+        run: |
+          scripts/macos/setup.sh --no-models
+          scripts/macos/run.sh --version
+          scripts/macos/run.sh --selftest
+
+      - name: Setup and run scripts (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell   # Windows PowerShell 5.1, what every Windows machine has
+        env:
+          FRIDAY_CONFIG_DIR: ${{ runner.temp }}\friday-config
+          FRIDAY_DATA_DIR: ${{ runner.temp }}\friday-data
+        run: |
+          # The same way setup.bat runs it: no change to the machine's script policy.
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\setup.ps1 -NoModels
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\run.ps1 --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\run.ps1 --selftest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install test tools
         run: uv sync --group dev
 
       - name: Test

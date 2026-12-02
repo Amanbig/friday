@@ -1,4 +1,4 @@
-"""Download the models Friday needs and create the user config. Run by setup.sh.
+"""Download the models Friday needs and create the user config. Run by the setup scripts in scripts/.
 
     python -m friday.assets
 """
