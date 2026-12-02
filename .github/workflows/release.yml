@@ -27,7 +27,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             release_notes
@@ -75,11 +75,11 @@ jobs:
       VERSION: ${{ needs.prepare.outputs.version }}
       SETUPTOOLS_SCM_PRETEND_VERSION: ${{ needs.prepare.outputs.version }}   # makes hatch-vcs use the tag
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10
         with:
           enable-cache: true
 
@@ -157,7 +157,7 @@ jobs:
           hdiutil create -volname "Friday" -srcfolder dist/Friday.app -ov -format UDZO "out/Friday-${VERSION}-macos-${ARCH}.dmg"
           ls -lh out
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: friday-${{ matrix.name }}
           path: out/*
@@ -169,13 +169,13 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             release_notes
             packaging/release_notes.py
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: friday-*
           path: out
@@ -192,7 +192,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: python3 packaging/release_notes.py "$VERSION" notes/RELEASE_BODY.md   # outside out/, so it isn't uploaded
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           name: Friday v${{ needs.prepare.outputs.version }}
           body_path: notes/RELEASE_BODY.md
