@@ -1,13 +1,16 @@
 name: CI
 
+# Runs on pull requests (including ones from forks) and on demand. Pushes to main don't trigger it.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
+# Pull requests from forks run untrusted code, so the workflow only gets read access.
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:

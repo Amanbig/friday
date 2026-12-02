@@ -406,7 +406,7 @@ git push origin v1.2.3
 - Tags that aren't `vMAJOR.MINOR.PATCH[-suffix]` are rejected before anything is built.
 - Each build runs the packaged app's `--selftest` before it is packaged, so a broken bundle fails the release instead of shipping.
 - To build everything without publishing, use Actions > Release > **Run workflow** and enter a version. The files appear as downloadable artifacts.
-- `.github/workflows/ci.yml` runs the tests on Linux, Windows and macOS for every push and pull request.
+- `.github/workflows/ci.yml` runs the tests on Linux, Windows and macOS for every pull request (also from forks, with read-only access). Pushes to `main` do not run it. You can start it by hand from the Actions tab.
 
 To build on your own machine:
 
