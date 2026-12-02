@@ -142,9 +142,13 @@ class Brain:
             entry: dict[str, Any] = {"role": "assistant", "content": msg.content or (None if msg.tool_calls else "")}
             if msg.tool_calls:
                 entry["tool_calls"] = [_replay_tool_call(tc) for tc in msg.tool_calls]
-            details = _extra(msg, "reasoning_details")  # OpenRouter: Gemini's reasoning state, must be sent back
-            if details:
-                entry["reasoning_details"] = details
+            # Reasoning the provider returned must go back with later requests when tools are used:
+            # DeepSeek's thinking mode refuses the request (400) otherwise, for every earlier assistant turn,
+            # and OpenRouter carries Gemini's reasoning state in reasoning_details. Only echoed when returned.
+            for field in ("reasoning_content", "reasoning_details"):
+                value = _extra(msg, field)
+                if value:
+                    entry[field] = value
             self.history.append(entry)
 
             if not msg.tool_calls:

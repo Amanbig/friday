@@ -57,20 +57,20 @@ api_key_env = "OPENAI_API_KEY"
 
 [providers.groq]
 base_url = "https://api.groq.com/openai/v1"
-model = "llama-3.3-70b-versatile"
-vision_model = "meta-llama/llama-4-scout-17b-16e-instruct"
+model = "openai/gpt-oss-120b"
+vision_model = "qwen/qwen3.8-27b"          # preview model that reads images
 api_key_env = "GROQ_API_KEY"
 
 [providers.openrouter]
 base_url = "https://openrouter.ai/api/v1"
-model = "anthropic/claude-3.5-haiku"
-vision_model = "anthropic/claude-3.5-haiku"
+model = "anthropic/claude-haiku-4.5"
+vision_model = "anthropic/claude-haiku-4.5"
 api_key_env = "OPENROUTER_API_KEY"
 
 [providers.gemini]
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
-model = "gemini-2.0-flash"
-vision_model = "gemini-2.0-flash"
+model = "gemini-2.5-flash"
+vision_model = "gemini-2.5-flash"
 api_key_env = "GEMINI_API_KEY"
 
 [providers.mistral]
@@ -81,7 +81,7 @@ api_key_env = "MISTRAL_API_KEY"
 
 [providers.deepseek]
 base_url = "https://api.deepseek.com/v1"
-model = "deepseek-chat"
+model = "deepseek-flash"
 vision_model = ""             # DeepSeek's chat models don't read images
 api_key_env = "DEEPSEEK_API_KEY"
 

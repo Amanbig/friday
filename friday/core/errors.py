@@ -43,6 +43,8 @@ def provider_message(exc: BaseException) -> str:
         inner = body.get("error", body)
         if isinstance(inner, dict) and inner.get("message"):
             return str(inner["message"]).strip()
+        if isinstance(body.get("detail"), str):  # Mistral: {"detail": "Invalid API Key"}
+            return body["detail"].strip()
         if isinstance(inner, str):
             return inner.strip()
     response = getattr(exc, "response", None)
@@ -77,7 +79,7 @@ def describe(exc: BaseException) -> str:
         if isinstance(exc, openai.APITimeoutError):
             return "The language model took too long to answer."
         if isinstance(exc, openai.APIConnectionError):
-            return "I can't reach the language model. Check your internet, or that Ollama is running."
+            return "I can't reach the language model. Check your internet, or that Ollama or LM Studio is running."
         if isinstance(exc, openai.APIStatusError):
             said = f": {reason[:160]}" if reason and reason != f"Error code: {exc.status_code}" else ""
             return f"The language model returned an error ({exc.status_code}){said}"

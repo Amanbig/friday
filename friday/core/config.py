@@ -40,9 +40,21 @@ def ensure_user_files() -> None:
 
 _checked_providers = False
 
+# Defaults that providers have retired. A user's value is only replaced if it is still the old default,
+# so models the user picked themselves are never touched.
+RETIRED_DEFAULTS = {
+    "groq": {"model": ("llama-3.3-70b-versatile", "openai/gpt-oss-120b"),
+             "vision_model": ("meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3.8-27b")},
+    "openrouter": {"model": ("anthropic/claude-3.5-haiku", "anthropic/claude-haiku-4.5"),
+                   "vision_model": ("anthropic/claude-3.5-haiku", "anthropic/claude-haiku-4.5")},
+    "gemini": {"model": ("gemini-2.0-flash", "gemini-2.5-flash"), "vision_model": ("gemini-2.0-flash", "gemini-2.5-flash")},
+    "deepseek": {"model": ("deepseek-chat", "deepseek-flash")},
+}
+
 
 def _add_new_providers() -> None:
-    """Providers added in a newer version appear in the user's config. Only missing sections are added."""
+    """Providers added in a newer version appear in the user's config, and retired default models are replaced.
+    Only missing sections and untouched old defaults are changed; nothing the user chose."""
     global _checked_providers
     if _checked_providers:
         return
@@ -55,10 +67,16 @@ def _add_new_providers() -> None:
         defaults = tomlkit.parse(DEFAULT_CONFIG.read_text())
         mine = doc.setdefault("providers", tomlkit.table(is_super_table=True))
         missing = [name for name in defaults["providers"] if name not in mine]
-        if not missing:
-            return
+        changed = bool(missing)
         for name in missing:
             mine[name] = defaults["providers"][name]
+        for name, fields in RETIRED_DEFAULTS.items():
+            for field, (old, new) in fields.items():
+                if name in mine and str(mine[name].get(field, "")) == old:
+                    mine[name][field] = new
+                    changed = True
+        if not changed:
+            return
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(tomlkit.dumps(doc))
         tmp.replace(path)

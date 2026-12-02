@@ -772,3 +772,81 @@ def test_gemini_thought_signatures_are_sent_back(isolated_home):
         assert len(seen) == 2
     finally:
         server.shutdown()
+
+
+def test_deepseek_reasoning_is_sent_back_on_every_turn(isolated_home):
+    """A fake DeepSeek in thinking mode: with tools in the request, every earlier assistant message must carry
+    its reasoning_content, or the request is refused with DeepSeek's real error (per its thinking-mode docs)."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from openai import OpenAI
+
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    seen = []
+
+    class FakeDeepSeek(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(body)
+            earlier = [m for m in body["messages"] if m["role"] == "assistant"]
+            if body.get("tools") and any(not m.get("reasoning_content") for m in earlier):
+                return self._send(400, {"error": {"message": "The reasoning_content in the thinking mode must be "
+                                                             "passed back to the API.", "type": "invalid_request_error"}})
+            n = len(seen)
+            if n in (1, 3):  # ask for the tool
+                message = {"role": "assistant", "content": "", "reasoning_content": f"think {n}",
+                           "tool_calls": [{"id": f"c{n}", "type": "function", "function": {"name": "ping", "arguments": "{}"}}]}
+            else:            # answer
+                message = {"role": "assistant", "content": f"Answer {n}.", "reasoning_content": f"think {n}"}
+            self._send(200, {"id": str(n), "object": "chat.completion", "created": 0, "model": "deepseek-flash",
+                             "choices": [{"index": 0, "finish_reason": "stop", "message": message}]})
+
+        def _send(self, code, payload):
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
+    server = HTTPServer(("127.0.0.1", 0), FakeDeepSeek)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        reg = ToolRegistry()
+
+        @reg.register
+        def ping() -> str:
+            """Ping."""
+            return "pong"
+
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        mem = Memory(":memory:")
+        brain = Brain(LLMConfig("deepseek", url, "deepseek-flash", "k", 8), reg,
+                      client=OpenAI(base_url=url, api_key="k", max_retries=0), memory=mem, skills=SkillStore(mem))
+        assert brain.respond("first question") == "Answer 2."
+        assert brain.respond("second question") == "Answer 4."  # turn 2 still carries turn 1's reasoning
+        assert len(seen) == 4
+    finally:
+        server.shutdown()
+
+
+def test_retired_default_models_are_upgraded_but_user_choices_kept(isolated_home):
+    config.ensure_user_files()
+    text = paths.config_file().read_text()
+    text = text.replace('model = "openai/gpt-oss-120b"', 'model = "llama-3.3-70b-versatile"', 1)  # old groq default
+    text = text.replace('model = "anthropic/claude-haiku-4.5"', 'model = "my-own/choice"', 1)  # user's own pick
+    paths.config_file().write_text(text)
+    config._checked_providers = False
+    config.ensure_user_files()
+    providers = config.read_config()["providers"]
+    assert providers["groq"]["model"] == "openai/gpt-oss-120b"
+    assert providers["openrouter"]["model"] == "my-own/choice"
+
+
+def test_mistral_error_format_is_read():
+    assert errors.provider_message(_status_error(422, '{"detail": "Invalid model: foo"}')) == "Invalid model: foo"

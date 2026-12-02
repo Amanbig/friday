@@ -97,7 +97,7 @@ Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its ke
 
 | Provider | Cost | Setup |
 |---|---|---|
-| `groq` | Free tier | Get a key at console.groq.com and paste it in Settings. |
+| `groq` | Free tier (limited) | Get a key at console.groq.com and paste it in Settings. |
 | `openai` | Paid | Key from platform.openai.com |
 | `openrouter` | Paid, many models | Key from openrouter.ai |
 | `gemini` | Free tier | Key from Google AI Studio |
@@ -110,13 +110,25 @@ Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its ke
 
 **Rate limits.** Free tiers allow only a few requests per second or minute, and one spoken request can take several (one per tool step). When the provider says "too many requests", Friday waits as long as it asks (up to 20 seconds, three tries) with a countdown in the HUD, instead of failing straight away. Stop cancels the wait. This happens when you open Settings or switch provider (if a key is saved), or when you press **Load models** after pasting a new key. Embedding, speech and image-only models are left out. You can still type any model name. Model names change often, so this list is the most reliable source. If a default in `config.toml` stops working, pick a current one here.
 
-New providers added in later versions appear in your existing config automatically. Friday only adds missing sections and never changes your own settings.
+New providers added in later versions appear in your existing config automatically. When a provider retires one of Friday's default models, the default is replaced too, but only if you never changed it. If your saved model is no longer in a provider's list, Settings says so in orange.
+
+**Provider notes** (checked December 2026; providers change their line-ups often, so the Model dropdown is the source of truth):
+
+| Provider | Default model | Notes |
+|---|---|---|
+| groq | `openai/gpt-oss-120b`, vision `qwen/qwen3.8-27b` (preview) | Groq retired its Llama 3.3 and Llama 4 models for free and developer accounts in mid 2026. |
+| gemini | `gemini-2.5-flash` | Gemini reports a wrong key as error 400. Friday sends back Gemini's "thought signatures" on tool calls, which its thinking models require. |
+| mistral | `mistral-small-latest` | The free plan reportedly allows few or no requests for Medium/Small; Friday then says the model isn't allowed on your plan. |
+| deepseek | `deepseek-flash` | Thinking mode is on by default; Friday sends DeepSeek's `reasoning_content` back, which it requires when tools are used. No screen reading. |
+| openrouter | `anthropic/claude-haiku-4.5` | Model list is public; OpenRouter's `reasoning_details` are passed back for Gemini models. |
+| openai | `gpt-4o-mini` | |
+| ollama, lmstudio | your local model | Local models must support tool calling (Friday says so if they don't). |
 
 Changes in Settings apply immediately, with no restart. To switch for one run only:
 
 ```bash
 FRIDAY_PROVIDER=groq ./run.sh
-FRIDAY_PROVIDER=groq FRIDAY_MODEL=llama-3.3-70b-versatile ./run.sh
+FRIDAY_PROVIDER=groq FRIDAY_MODEL=openai/gpt-oss-20b ./run.sh
 ```
 
 Which should you pick? The cloud models are far better at choosing the right tool and at writing new tools. A small local model (3B) on a modest machine is slow and makes more mistakes with tool calls. Start with a cloud model, and move to a local one if privacy matters more than quality.
@@ -232,8 +244,8 @@ stop_hotkey = "<ctrl>+<shift>+<f12>"
 
 [providers.groq]
 base_url = "https://api.groq.com/openai/v1"
-model = "llama-3.3-70b-versatile"
-vision_model = "meta-llama/llama-4-scout-17b-16e-instruct"   # leave empty to disable screen reading
+model = "openai/gpt-oss-120b"
+vision_model = "qwen/qwen3.8-27b"   # leave empty to disable screen reading
 api_key_env = "GROQ_API_KEY"                                  # name of the variable in .env
 ```
 

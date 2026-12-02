@@ -166,9 +166,15 @@ ApplicationWindow {
             var model = modelBox.editText, vision = visionBox.editText
             setChoices(modelBox, models, model)
             setChoices(visionBox, [""].concat(visionModels), vision)
+            if (models.length > 0 && model !== "" && models.indexOf(model) < 0) {
+                modelStatus.color = "#ffb347"
+                modelStatus.text = "\u201c" + model + "\u201d isn't in " + provider + "'s list for your key any more (retired, "
+                    + "or not on your plan). Pick one of the " + models.length + " models offered."
+                return
+            }
             modelStatus.color = "#7dff9b"
             modelStatus.text = models.length + " models that can use tools. Pick one or type a name. "
-                + "Bigger models follow instructions better (e.g. mistral-medium or mistral-large over ministral)."
+                + "Bigger models follow instructions better than small ones."
         }
     }
 
