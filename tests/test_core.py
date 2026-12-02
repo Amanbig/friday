@@ -850,3 +850,42 @@ def test_retired_default_models_are_upgraded_but_user_choices_kept(isolated_home
 
 def test_mistral_error_format_is_read():
     assert errors.provider_message(_status_error(422, '{"detail": "Invalid model: foo"}')) == "Invalid model: foo"
+
+
+# ---- release notes ---------------------------------------------------------------------------------------
+def _release_notes_module():
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "packaging" / "release_notes.py"
+    spec = importlib.util.spec_from_file_location("release_notes", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_release_notes_file_is_listed_and_titled():
+    import re
+
+    notes = _release_notes_module()
+    index = (notes.ROOT / "release_notes.md").read_text()
+    files = sorted(notes.NOTES_DIR.glob("v*.md"))
+    assert files, "release_notes/ is empty"
+    for f in files:
+        version = f.stem[1:]
+        assert notes.VERSION_RE.match(version), f"{f.name}: not a version file name"
+        assert f.read_text().startswith(f"# Friday v{version}\n"), f"{f.name}: must start with '# Friday v{version}'"
+        assert f"](release_notes/{f.name})" in index, f"{f.name} is missing from release_notes.md"
+    listed = set(re.findall(r"\]\(release_notes/(v[^)]+\.md)\)", index))
+    assert listed == {f.name for f in files}, "release_notes.md links to a file that doesn't exist"
+
+
+def test_release_body_for_releases_and_prereleases():
+    notes = _release_notes_module()
+    latest = sorted(notes.NOTES_DIR.glob("v*.md"))[-1].stem[1:]
+    body = notes.body(latest)
+    assert not body.startswith("# ") and "Which file do I need?" in body and f"friday_{latest}_amd64.deb" in body
+    pre = notes.body(f"{latest}-rc.1")
+    assert pre.startswith("> **Pre-release**") and f"Friday-Setup-{latest}-rc.1.exe" in pre
+    with pytest.raises(FileNotFoundError):
+        notes.notes_file("99.0.0")

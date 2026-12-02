@@ -18,7 +18,7 @@ It runs on Linux, Windows and macOS. The voice, the HUD and the tools run locall
 10. [How it learns](#how-it-learns)
 11. [Troubleshooting](#troubleshooting)
 12. [Extending it](#extending-it)
-13. [Releasing](#releasing)
+13. [Releasing](#releasing) (and [release notes](release_notes.md))
 14. [Project layout](#project-layout)
 15. [Known limits](#known-limits)
 
@@ -445,7 +445,7 @@ uv lock --upgrade          # update pins
 
 ## Releasing
 
-The git tag is the version. Push a tag like `v1.2.3` and GitHub Actions builds every installer and publishes a GitHub Release with them:
+The git tag is the version. First write that version's notes in `release_notes/vX.Y.Z.md` and list it in [`release_notes.md`](release_notes.md); the release page shows them, and a tag without notes is refused before anything is built. Then push a tag like `v1.2.3` and GitHub Actions builds every installer and publishes a GitHub Release with them:
 
 ```bash
 git tag v1.2.3
@@ -514,6 +514,8 @@ friday/overlay/             PySide6 + QML HUD (Hud.qml, Reactor.qml, SettingsWin
 tests/                      pytest suite (runs in CI on all three systems)
 packaging/                  PyInstaller spec, icon, Linux (nfpm), Windows (Inno Setup) files
 .github/workflows/          ci.yml (tests), release.yml (builds and publishes on a tag)
+release_notes.md            index of all versions
+release_notes/              one notes file per version, shown on its GitHub Release
 ```
 
 ## Known limits

@@ -3,6 +3,8 @@ name: Release
 # Push a tag like v1.2.3 and this builds installers for every platform and publishes a GitHub Release.
 # The tag IS the version: v1.2.3 -> 1.2.3 in `friday --version`, the .deb/.rpm, the Windows installer and the .dmg.
 # Run it by hand (Actions tab -> Release -> Run workflow) to build the same files without publishing.
+# The release description comes from release_notes/v<version>.md (see release_notes.md); a tag without notes
+# stops here, before the long builds.
 
 on:
   push:
@@ -25,6 +27,12 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            release_notes
+            packaging/release_notes.py
+
       - id: v
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -39,6 +47,16 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           case "$VERSION" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
           echo "Building Friday $VERSION"
+
+      - name: Check the release notes exist
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if ! python3 packaging/release_notes.py "$VERSION" --check; then
+            if [ "$REF_TYPE" = "tag" ]; then exit 1; fi
+            echo "::warning::No release notes for $VERSION. Fine for a test build; a release tag needs them."
+          fi
 
   build:
     name: Build (${{ matrix.name }})
@@ -151,6 +169,12 @@ jobs:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            release_notes
+            packaging/release_notes.py
+
       - uses: actions/download-artifact@v4
         with:
           pattern: friday-*
@@ -163,8 +187,15 @@ jobs:
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Release description from release_notes/
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 packaging/release_notes.py "$VERSION" notes/RELEASE_BODY.md   # outside out/, so it isn't uploaded
+
       - uses: softprops/action-gh-release@v2
         with:
+          name: Friday v${{ needs.prepare.outputs.version }}
+          body_path: notes/RELEASE_BODY.md
           files: out/*
-          generate_release_notes: true
+          generate_release_notes: true   # GitHub's list of changes is added after our notes
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
