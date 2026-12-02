@@ -7,13 +7,10 @@ DEFAULT_COMBO = "<ctrl>+<shift>+<f12>"
 
 
 def _configured_combo() -> str:
-    import tomllib
-
-    from friday.core.config import CONFIG_PATH
+    from friday.core.config import read_config
 
     try:
-        with open(CONFIG_PATH, "rb") as f:
-            return tomllib.load(f).get("control", {}).get("stop_hotkey", DEFAULT_COMBO)
+        return read_config().get("control", {}).get("stop_hotkey", DEFAULT_COMBO)
     except OSError:
         return DEFAULT_COMBO
 

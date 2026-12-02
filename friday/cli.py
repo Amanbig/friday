@@ -5,6 +5,7 @@ Default: overlay + voice (wake word "Friday").
   --no-overlay   run without the HUD (terminal / headless)
   --mute         don't speak replies aloud
   --demo         HUD only, with fake states and audio levels
+  --paths        print where config and data are stored
 """
 from __future__ import annotations
 
@@ -87,7 +88,14 @@ def main() -> int:
     parser.add_argument("--no-overlay", action="store_true")
     parser.add_argument("--mute", action="store_true")
     parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--paths", action="store_true", help="print where config and data are stored")
     args = parser.parse_args()
+
+    if args.paths:
+        from friday.core import paths
+
+        print(f"config: {paths.config_file()}\nkeys:   {paths.env_file()}\ndata:   {paths.data_dir()}")
+        return 0
 
     handle = None
     if args.demo:

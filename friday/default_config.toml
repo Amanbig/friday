@@ -1,4 +1,5 @@
-# Friday configuration. Pick ONE provider by setting `provider` below.
+# Friday configuration. This file lives in ~/.config/friday/config.toml (created on first run).
+# Edit it by hand or use Settings (right-click the HUD). Pick ONE provider with `provider` below.
 # Every provider speaks the OpenAI-compatible chat API.
 
 [llm]

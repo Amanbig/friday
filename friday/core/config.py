@@ -1,12 +1,17 @@
-"""Load config.toml and resolve the active LLM provider."""
+"""Load the user's config (~/.config/friday/config.toml) and resolve the active LLM provider."""
 from __future__ import annotations
 
 import os
+import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.toml"
+from friday.core import paths
+
+PACKAGE_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_CONFIG = PACKAGE_DIR / "default_config.toml"
+DEFAULT_ENV = PACKAGE_DIR / "default.env"
 
 
 @dataclass
@@ -19,20 +24,54 @@ class LLMConfig:
     vision_model: str = ""
 
 
-def load_llm_config(path: Path = CONFIG_PATH) -> LLMConfig:
-    with open(path, "rb") as f:
-        data = tomllib.load(f)
+def ensure_user_files() -> None:
+    """Create config.toml and .env from the packaged templates on first run."""
+    for target, template in ((paths.config_file(), DEFAULT_CONFIG), (paths.env_file(), DEFAULT_ENV)):
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(template, target)
+            if target.name == ".env":
+                target.chmod(0o600)  # holds API keys
+
+
+def load_env() -> None:
+    """Read KEY=VALUE lines from the user's .env into os.environ (real environment wins)."""
+    ensure_user_files()
+    for line in paths.env_file().read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
+def read_config(path: Path | None = None) -> dict:
+    """Parse the user's config.toml, creating it from the template if it doesn't exist."""
+    ensure_user_files()
+    with open(path or paths.config_file(), "rb") as f:
+        return tomllib.load(f)
+
+
+def load_llm_config(path: Path | None = None) -> LLMConfig:
+    load_env()
+    data = read_config(path)
     llm = data["llm"]
     # FRIDAY_PROVIDER lets you switch without editing the file.
     name = os.environ.get("FRIDAY_PROVIDER", llm["provider"])
     try:
         p = data["providers"][name]
     except KeyError:
-        raise SystemExit(f"Unknown provider '{name}' in {path}") from None
+        raise SystemExit(f"Unknown provider '{name}' in {paths.config_file()}") from None
     key_env = p.get("api_key_env", "")
     api_key = os.environ.get(key_env, "") if key_env else "not-needed"
     if key_env and not api_key:
-        raise SystemExit(f"Provider '{name}' needs the {key_env} environment variable.")
+        raise SystemExit(
+            f"Provider '{name}' needs {key_env}. Add it in Settings (right-click the HUD) "
+            f"or in {paths.env_file()}."
+        )
     return LLMConfig(
         provider=name,
         base_url=p["base_url"],

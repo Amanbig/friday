@@ -10,9 +10,9 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
-from friday.core import events
+from friday.core import events, paths
 
-DEFAULT_MODEL = Path(__file__).resolve().parents[2] / "models" / "piper" / "en_GB-alan-medium.onnx"
+DEFAULT_MODEL = paths.models_dir() / "piper" / "en_GB-alan-medium.onnx"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 _TAIL_S = 0.4  # keep the mic muted briefly after playback to skip echo
 
@@ -47,6 +47,8 @@ class VoiceOutput:
         from piper import PiperVoice
 
         if self._voice is None:
+            if not Path(self.model_path).exists():
+                raise FileNotFoundError(f"Voice model missing at {self.model_path}. Run ./setup.sh")
             self._voice = PiperVoice.load(self.model_path)
         return self._voice
 

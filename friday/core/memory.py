@@ -11,7 +11,9 @@ import threading
 import time
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parents[2] / "memory" / "friday.db"
+from friday.core import paths
+
+DB_PATH = paths.db_path()
 _WORD = re.compile(r"[a-z0-9]{3,}")
 _STOP = {"the", "and", "for", "you", "with", "that", "this", "what", "can", "please", "friday", "open", "have", "are", "was"}
 

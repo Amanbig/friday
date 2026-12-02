@@ -14,11 +14,11 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from friday.core import paths
 from friday.core.permissions import audit, authorize
 from friday.core.tools import registry, tool
 
-REPO = Path(__file__).resolve().parents[2]
-GENERATED = Path(__file__).with_name("generated")
+GENERATED = paths.tools_dir()  # ~/.local/share/friday/tools, its own private git repo
 RUNNER = Path(__file__).with_name("sandbox_runner.py")
 NAME_RE = re.compile(r"[a-z][a-z0-9_]{2,40}")
 CALL_TIMEOUT = 60
@@ -146,11 +146,21 @@ def _register(path: Path, name: str) -> str | None:
     return None
 
 
-def _git_commit(paths: list[Path], message: str) -> str:
+def _git(*args: str) -> None:
+    # Fixed identity so commits work even if the user has no global git config.
+    subprocess.run(["git", "-c", "user.name=Friday", "-c", "user.email=friday@localhost", *args],
+                   cwd=GENERATED, check=True, capture_output=True)
+
+
+def _git_commit(files: list[Path], message: str) -> str:
+    """Commit to the private tools repo (created on first use). Never touches any other repo."""
     try:
-        rel = [str(p.relative_to(REPO)) for p in paths]
-        subprocess.run(["git", "add", "-A", "--", *rel], cwd=REPO, check=True, capture_output=True)
-        subprocess.run(["git", "commit", "-q", "-m", message, "--", *rel], cwd=REPO, check=True, capture_output=True)
+        GENERATED.mkdir(parents=True, exist_ok=True)
+        if not (GENERATED / ".git").exists():
+            _git("init", "-q")
+        rel = [str(p.relative_to(GENERATED)) for p in files]
+        _git("add", "-A", "--", *rel)
+        _git("commit", "-q", "-m", message, "--", *rel)
         return "committed to git"
     except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
         return "saved (git commit failed)"
@@ -177,7 +187,7 @@ def create_tool(name: str, code: str, test_args: str = "{}") -> str:
     except (ValueError, AssertionError):
         return "Rejected: test_args must be a JSON object."
 
-    GENERATED.mkdir(exist_ok=True)
+    GENERATED.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", suffix=".py", prefix=f"{name}_", delete=False) as tmp:
         tmp.write(code)
     candidate = Path(tmp.name)

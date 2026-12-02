@@ -8,7 +8,9 @@ import time
 from pathlib import Path
 from typing import Callable
 
-AUDIT_PATH = Path(__file__).resolve().parents[2] / "logs" / "audit.jsonl"
+from friday.core import paths
+
+AUDIT_PATH = paths.audit_log()
 
 # Read-only commands that may run without asking.
 SAFE_COMMANDS = {
