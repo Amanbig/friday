@@ -200,7 +200,7 @@ def authorize(action: str, level: str = "confirm") -> bool:
 def audit(kind: str, subject: str, outcome: str) -> None:
     try:
         AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(AUDIT_PATH, "a") as f:
+        with open(AUDIT_PATH, "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind,
                                 "subject": subject[:500], "outcome": outcome[:200]}) + "\n")
     except OSError:

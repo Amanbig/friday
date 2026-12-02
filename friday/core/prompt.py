@@ -38,7 +38,7 @@ _PACKAGE_TOOLS = ("apt", "dnf", "pacman", "zypper", "snap", "flatpak", "brew", "
 def _os_name() -> str:
     if sys.platform.startswith("linux"):
         try:
-            for line in Path("/etc/os-release").read_text().splitlines():
+            for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
                 if line.startswith("PRETTY_NAME="):
                     return line.split("=", 1)[1].strip().strip('"') + f" (Linux {platform.release()})"
         except OSError:

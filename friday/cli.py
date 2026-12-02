@@ -62,6 +62,14 @@ def _version() -> str:
 
 
 def main() -> int:
+    # Windows writes redirected output in its old character set; replace what it can't show instead of crashing
+    # on a model reply that contains an emoji or a "✓".
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(errors="replace")
+            except (OSError, ValueError):
+                pass
     if len(sys.argv) > 1 and sys.argv[1] == "--sandbox-run":  # internal: used by packaged builds
         from friday.tools import sandbox_runner
 

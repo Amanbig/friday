@@ -31,21 +31,21 @@ def test_first_run_creates_config_and_env(isolated_home):
 
 def test_existing_config_is_not_overwritten(isolated_home):
     config.ensure_user_files()
-    paths.config_file().write_text(paths.config_file().read_text().replace('"ollama"', '"groq"', 1))
+    paths.config_file().write_text(paths.config_file().read_text(encoding="utf-8").replace('"ollama"', '"groq"', 1), encoding="utf-8")
     config.ensure_user_files()
     assert config.read_config()["llm"]["provider"] == "groq"
 
 
 def test_missing_api_key_gives_a_helpful_error(isolated_home):
     config.ensure_user_files()
-    paths.config_file().write_text(paths.config_file().read_text().replace('provider = "ollama"', 'provider = "groq"'))
+    paths.config_file().write_text(paths.config_file().read_text(encoding="utf-8").replace('provider = "ollama"', 'provider = "groq"'), encoding="utf-8")
     with pytest.raises(SystemExit, match="GROQ_API_KEY"):
         config.load_llm_config()
 
 
 def test_env_file_is_loaded_and_real_environment_wins(isolated_home, monkeypatch):
     config.ensure_user_files()
-    paths.env_file().write_text('# note\nGROQ_API_KEY="abc123"\nEMPTY=\nFRIDAY_MODEL=from-file\n')
+    paths.env_file().write_text('# note\nGROQ_API_KEY="abc123"\nEMPTY=\nFRIDAY_MODEL=from-file\n', encoding="utf-8")
     monkeypatch.setenv("FRIDAY_MODEL", "from-env")
     monkeypatch.setenv("FRIDAY_PROVIDER", "groq")
     cfg = config.load_llm_config()
@@ -151,9 +151,9 @@ def test_generated_tool_validation():
 
 def test_sandbox_runs_a_tool_in_a_subprocess(isolated_home):
     tool = isolated_home / "triple.py"
-    tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n')
+    tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n', encoding="utf-8")
     run = subprocess.run([sys.executable, "-m", "friday", "--sandbox-run", str(tool), "triple", "call"],
-                         input='{"n": 4}', capture_output=True, text=True, timeout=120)
+                         input='{"n": 4}', capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert json.loads(run.stdout.strip().splitlines()[-1]) == {"ok": True, "result": "12"}
 
 
@@ -172,18 +172,18 @@ def _response(status):
 def test_settings_defaults_and_validation(isolated_home):
     state = settings.get_state()
     assert state["text_bar"] == "always" and state["provider"] == "ollama"
-    before = paths.config_file().read_text()
+    before = paths.config_file().read_text(encoding="utf-8")
     for bad in ({"text_bar": "sometimes"}, {"stt_model": "gigantic"}, {"tts_voice": "../x"},
                 {"tts_speed": 9}, {"max_tool_rounds": 99}, {"wake_words": " , "},
                 {"stt_model": "base.en", "stt_language": "auto"}, {"input_device": "No Such Mic"}):
         ok, message = settings.save(bad)
         assert not ok and message, bad
-    assert paths.config_file().read_text() == before  # refused saves change nothing
+    assert paths.config_file().read_text(encoding="utf-8") == before  # refused saves change nothing
 
 
 def test_settings_round_trip_keeps_comments_and_awkward_prompt(isolated_home):
     config.ensure_user_files()
-    comments = [l for l in paths.config_file().read_text().splitlines() if l.strip().startswith("#")]
+    comments = [l for l in paths.config_file().read_text(encoding="utf-8").splitlines() if l.strip().startswith("#")]
     prompt = 'You are "Jarvis".\nUse C:\\temp\\ and """quotes""".\n\tTabbed. café ✓'
     ok, _ = settings.save({"system_prompt": prompt, "tts_speed": 1.2, "text_bar": "hotkey", "stt_model": "small",
                            "stt_language": "auto", "wake_words": "Friday, Hey Jarvis"})
@@ -191,7 +191,7 @@ def test_settings_round_trip_keeps_comments_and_awkward_prompt(isolated_home):
     cfg = config.read_config()
     assert cfg["llm"]["system_prompt"] == prompt
     assert cfg["voice"]["wake_words"] == ["friday", "hey jarvis"] and cfg["ui"]["text_bar"] == "hotkey"
-    assert all(c in paths.config_file().read_text() for c in comments)
+    assert all(c in paths.config_file().read_text(encoding="utf-8") for c in comments)
     ok, _ = settings.save({"system_prompt": settings.get_state()["default_system_prompt"]})
     assert ok and "system_prompt" not in config.read_config()["llm"]  # default prompt isn't stored
 
@@ -199,7 +199,7 @@ def test_settings_round_trip_keeps_comments_and_awkward_prompt(isolated_home):
 def test_api_key_is_saved_privately(isolated_home):
     ok, message = settings.save({"provider": "groq", "model": "m", "api_key": "gsk_test"})
     assert ok, message
-    assert "GROQ_API_KEY=gsk_test" in paths.env_file().read_text()
+    assert "GROQ_API_KEY=gsk_test" in paths.env_file().read_text(encoding="utf-8")
     assert not settings.save({"provider": "openai", "model": "m"})[0]  # no key for openai yet
 
 
@@ -214,7 +214,7 @@ def test_autostart_entry_round_trip_on_linux(isolated_home):
     assert not autostart.is_enabled()
     autostart.set_enabled(True)
     assert autostart.is_enabled()
-    assert "Exec=" in (isolated_home / "xdg" / "autostart" / "friday.desktop").read_text()
+    assert "Exec=" in (isolated_home / "xdg" / "autostart" / "friday.desktop").read_text(encoding="utf-8")
     autostart.set_enabled(False)
     assert not autostart.is_enabled()
 
@@ -306,15 +306,15 @@ def test_voice_engine_settings(isolated_home):
 
 def test_new_providers_are_added_to_an_old_config(isolated_home):
     config.ensure_user_files()
-    text = paths.config_file().read_text()
+    text = paths.config_file().read_text(encoding="utf-8")
     paths.config_file().write_text(text[: text.index("[providers.mistral]")].replace(
-        'model = "gpt-4o-mini"', 'model = "mine"  # note', 1))
+        'model = "gpt-4o-mini"', 'model = "mine"  # note', 1), encoding="utf-8")
     config._checked_providers = False
     config.ensure_user_files()
     cfg = config.read_config()
     assert {"mistral", "deepseek", "lmstudio"} <= set(cfg["providers"])
     assert cfg["providers"]["openai"]["model"] == "mine"  # user's own edits are kept
-    assert "# note" in paths.config_file().read_text()
+    assert "# note" in paths.config_file().read_text(encoding="utf-8")
 
 
 def test_list_models_from_an_openai_style_server(isolated_home):
@@ -342,7 +342,7 @@ def test_list_models_from_an_openai_style_server(isolated_home):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         config.ensure_user_files()
-        with open(paths.config_file(), "a") as f:
+        with open(paths.config_file(), "a", encoding="utf-8") as f:
             f.write(f'\n[providers.local]\nbase_url = "http://127.0.0.1:{server.server_address[1]}/v1"\n'
                     'model = "a"\nvision_model = ""\napi_key_env = "LOCAL_KEY"\n')
         found = settings.list_models("local", "k")
@@ -461,7 +461,7 @@ def test_file_tools(tmp_path, monkeypatch):
     monkeypatch.setattr(everyday.Path, "home", classmethod(lambda cls: tmp_path))
     monkeypatch.setattr(everyday, "authorize", lambda *a, **k: False)  # any question is answered "no"
     (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "Invoice_May.pdf").write_text("x")
+    (tmp_path / "docs" / "Invoice_May.pdf").write_text("x", encoding="utf-8")
     assert "Invoice_May.pdf" in everyday.find_files("invoice", str(tmp_path))
     assert everyday.make_folder(str(tmp_path / "new" / "deep")).startswith("Created")
     assert everyday.copy_path(str(tmp_path / "docs" / "Invoice_May.pdf"), str(tmp_path / "new")).startswith("Copied")
@@ -837,10 +837,10 @@ def test_deepseek_reasoning_is_sent_back_on_every_turn(isolated_home):
 
 def test_retired_default_models_are_upgraded_but_user_choices_kept(isolated_home):
     config.ensure_user_files()
-    text = paths.config_file().read_text()
+    text = paths.config_file().read_text(encoding="utf-8")
     text = text.replace('model = "openai/gpt-oss-120b"', 'model = "llama-3.3-70b-versatile"', 1)  # old groq default
     text = text.replace('model = "anthropic/claude-haiku-4.5"', 'model = "my-own/choice"', 1)  # user's own pick
-    paths.config_file().write_text(text)
+    paths.config_file().write_text(text, encoding="utf-8")
     config._checked_providers = False
     config.ensure_user_files()
     providers = config.read_config()["providers"]
@@ -868,13 +868,13 @@ def test_every_release_notes_file_is_listed_and_titled():
     import re
 
     notes = _release_notes_module()
-    index = (notes.ROOT / "release_notes.md").read_text()
+    index = (notes.ROOT / "release_notes.md").read_text(encoding="utf-8")
     files = sorted(notes.NOTES_DIR.glob("v*.md"))
     assert files, "release_notes/ is empty"
     for f in files:
         version = f.stem[1:]
         assert notes.VERSION_RE.match(version), f"{f.name}: not a version file name"
-        assert f.read_text().startswith(f"# Friday v{version}\n"), f"{f.name}: must start with '# Friday v{version}'"
+        assert f.read_text(encoding="utf-8").startswith(f"# Friday v{version}\n"), f"{f.name}: must start with '# Friday v{version}'"
         assert f"](release_notes/{f.name})" in index, f"{f.name} is missing from release_notes.md"
     listed = set(re.findall(r"\]\(release_notes/(v[^)]+\.md)\)", index))
     assert listed == {f.name for f in files}, "release_notes.md links to a file that doesn't exist"
@@ -895,8 +895,8 @@ def test_windows_autostart_uses_pythonw(tmp_path, monkeypatch):
     """Started at login with python.exe, Friday would open a console window every time; pythonw.exe doesn't."""
     scripts = tmp_path / "Scripts"
     scripts.mkdir()
-    (scripts / "python.exe").write_text("")
-    (scripts / "pythonw.exe").write_text("")
+    (scripts / "python.exe").write_text("", encoding="utf-8")
+    (scripts / "pythonw.exe").write_text("", encoding="utf-8")
     monkeypatch.setattr(autostart.sys, "platform", "win32")
     monkeypatch.setattr(autostart.sys, "executable", str(scripts / "python.exe"))
     assert autostart.launch_command() == [str(scripts / "pythonw.exe"), "-m", "friday"]

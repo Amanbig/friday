@@ -49,13 +49,13 @@ def main(argv: list[str]) -> None:
             ]
             out = {"ok": True, "result": {"doc": inspect.getdoc(fn) or "", "params": params}}
         else:
-            raw = open(in_path).read() if in_path else sys.stdin.read()
+            raw = open(in_path, encoding="utf-8").read() if in_path else sys.stdin.read()
             out = {"ok": True, "result": fn(**json.loads(raw or "{}"))}
     except BaseException as exc:  # report everything, including SystemExit
         out = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
     text = json.dumps(out, default=str)
     if out_path:
-        with open(out_path, "w") as f:
+        with open(out_path, "w", encoding="utf-8") as f:
             f.write(text)
     else:
         print("\n" + text)

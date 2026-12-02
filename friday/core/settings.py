@@ -183,7 +183,7 @@ def _write_atomic(path: Path, text: str, mode: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
     try:
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
         if mode is not None:
             os.chmod(tmp, mode)
@@ -196,7 +196,7 @@ def _write_atomic(path: Path, text: str, mode: int | None = None) -> None:
 def _set_env_var(name: str, value: str) -> None:
     """Set NAME=value in the .env file, replacing an existing or commented-out line."""
     path = paths.env_file()
-    lines = path.read_text().splitlines() if path.exists() else []
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     out, done = [], False
     for line in lines:
         if line.strip().lstrip("#").strip().startswith(name + "="):
@@ -235,7 +235,7 @@ def save(values: dict) -> tuple[bool, str]:
     """Validate and store settings. Keys not in `values` keep their current value. Returns (ok, message)."""
     config.ensure_user_files()
     path = paths.config_file()
-    doc = tomlkit.parse(path.read_text())
+    doc = tomlkit.parse(path.read_text(encoding="utf-8"))
     current = get_state()
 
     provider = str(values.get("provider", current["provider"])).strip()

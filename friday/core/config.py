@@ -63,8 +63,8 @@ def _add_new_providers() -> None:
         import tomlkit
 
         path = paths.config_file()
-        doc = tomlkit.parse(path.read_text())
-        defaults = tomlkit.parse(DEFAULT_CONFIG.read_text())
+        doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+        defaults = tomlkit.parse(DEFAULT_CONFIG.read_text(encoding="utf-8"))
         mine = doc.setdefault("providers", tomlkit.table(is_super_table=True))
         missing = [name for name in defaults["providers"] if name not in mine]
         changed = bool(missing)
@@ -78,7 +78,7 @@ def _add_new_providers() -> None:
         if not changed:
             return
         tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(tomlkit.dumps(doc))
+        tmp.write_text(tomlkit.dumps(doc), encoding="utf-8")
         tmp.replace(path)
     except Exception:  # a hand-edited file we can't parse: leave it alone, read_config will report it
         pass
@@ -87,7 +87,7 @@ def _add_new_providers() -> None:
 def load_env() -> None:
     """Read KEY=VALUE lines from the user's .env into os.environ (real environment wins)."""
     ensure_user_files()
-    for line in paths.env_file().read_text().splitlines():
+    for line in paths.env_file().read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue

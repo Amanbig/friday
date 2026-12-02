@@ -104,7 +104,7 @@ def _run_sandbox(path: Path, name: str, mode: str, args: dict | None = None, tim
             # Packaged build: re-run this executable in sandbox mode, passing data through files
             # (a windowed app on Windows may have no usable stdin/stdout).
             args_file = Path(scratch) / "args.json"
-            args_file.write_text(json.dumps(args or {}))
+            args_file.write_text(json.dumps(args or {}), encoding="utf-8")
             cmd = [sys.executable, "--sandbox-run", str(path), name, mode, str(args_file), str(result_file)]
             stdin_data = None
         else:
@@ -114,7 +114,7 @@ def _run_sandbox(path: Path, name: str, mode: str, args: dict | None = None, tim
         if code is None:
             return {"ok": False, "error": f"Timed out after {timeout}s."}
         if frozen and result_file.exists():
-            return json.loads(result_file.read_text())
+            return json.loads(result_file.read_text(encoding="utf-8"))
     lines = [ln for ln in output.strip().splitlines() if ln.strip()]
     try:
         return json.loads(lines[-1])
@@ -204,7 +204,7 @@ def create_tool(name: str, code: str, test_args: str = "{}") -> str:
         return "Rejected: test_args must be a JSON object."
 
     GENERATED.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", suffix=".py", prefix=f"{name}_", delete=False) as tmp:
+    with tempfile.NamedTemporaryFile("w", suffix=".py", prefix=f"{name}_", delete=False, encoding="utf-8") as tmp:
         tmp.write(code)
     candidate = Path(tmp.name)
     try:
@@ -225,7 +225,7 @@ def create_tool(name: str, code: str, test_args: str = "{}") -> str:
         return "The user declined."
 
     path = GENERATED / f"{name}.py"
-    path.write_text(code)
+    path.write_text(code, encoding="utf-8")
     err = _register(path, name)
     if err:
         path.unlink(missing_ok=True)

@@ -25,7 +25,7 @@ def _log() -> logging.Logger:
         _logger.setLevel(logging.INFO)
         try:
             paths.logs_dir().mkdir(parents=True, exist_ok=True)
-            handler = RotatingFileHandler(paths.logs_dir() / "friday.log", maxBytes=512_000, backupCount=2)
+            handler = RotatingFileHandler(paths.logs_dir() / "friday.log", maxBytes=512_000, backupCount=2, encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
             _logger.addHandler(handler)
         except OSError:
@@ -154,7 +154,7 @@ def enable_thread_dumps() -> None:
     try:
         paths.logs_dir().mkdir(parents=True, exist_ok=True)
         global _dump_file
-        _dump_file = open(paths.logs_dir() / "friday.log", "a")  # kept open: faulthandler writes to the fd
+        _dump_file = open(paths.logs_dir() / "friday.log", "a", encoding="utf-8")  # kept open: faulthandler writes to the fd
         faulthandler.register(signal.SIGUSR1, file=_dump_file, all_threads=True)
     except (OSError, ValueError, RuntimeError):
         pass

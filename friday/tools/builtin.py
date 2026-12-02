@@ -88,7 +88,7 @@ def open_app(name: str) -> str:
             os.startfile(name)  # resolves App Paths entries and anything on PATH
             return f"Launched {name}."
         if sys.platform == "darwin":
-            result = subprocess.run(["open", "-a", name], capture_output=True, text=True)
+            result = subprocess.run(["open", "-a", name], capture_output=True, text=True, encoding="utf-8", errors="replace")
             return f"Launched {name}." if result.returncode == 0 else f"Could not find an application called {name}."
     except OSError:
         return f"Could not launch {name}."
@@ -132,7 +132,7 @@ def read_file(path: str) -> str:
         return "The user declined."
     if not p.is_file():
         return f"{p} is not a file."
-    return _clip(p.read_text(errors="replace"))
+    return _clip(p.read_text(errors="replace", encoding="utf-8"))
 
 
 @tool
@@ -144,7 +144,7 @@ def write_file(path: str, content: str) -> str:
     if not p.exists() and not str(p).startswith(str(Path.home())) and not authorize(f"create {p}"):
         return "The user declined."
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(content)
+    p.write_text(content, encoding="utf-8")
     return f"Wrote {len(content)} characters to {p}."
 
 
@@ -184,7 +184,7 @@ def set_volume(percent: int) -> str:
             cmd = ["amixer", "-q", "sset", "Master", f"{percent}%"]
         else:
             return "I can't change the volume: neither pactl nor amixer is installed."
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     except Exception as exc:
         return f"Failed: {exc}"
     return f"Volume set to {percent}%." if result.returncode == 0 else f"Failed: {result.stderr.strip()}"

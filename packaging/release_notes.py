@@ -55,7 +55,7 @@ def notes_file(version: str) -> tuple[Path, bool]:
 
 def body(version: str) -> str:
     path, borrowed = notes_file(version)
-    text = path.read_text().strip()
+    text = path.read_text(encoding="utf-8").strip()
     text = re.sub(r"^# .*\n+", "", text, count=1)  # the release title already says "Friday vX"
     if borrowed:
         base = VERSION_RE.match(version).group(1)
@@ -78,7 +78,7 @@ def main(argv: list[str]) -> int:
         print(f"Release notes for {version}: {notes_file(version)[0].relative_to(ROOT)}")
         return 0
     Path(target).parent.mkdir(parents=True, exist_ok=True)
-    Path(target).write_text(text)
+    Path(target).write_text(text, encoding="utf-8")
     print(f"Wrote {target} from {notes_file(version)[0].relative_to(ROOT)}")
     return 0
 

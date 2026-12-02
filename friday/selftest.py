@@ -120,7 +120,7 @@ def run() -> int:
 
         with tempfile.TemporaryDirectory() as tmp:
             tool = Path(tmp) / "t.py"
-            tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n')
+            tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n', encoding="utf-8")
             result = selfext._run_sandbox(tool, "triple", "call", {"n": 4}, timeout=60)
         assert result == {"ok": True, "result": "12"}, result
         return "generated tools run in isolation"
@@ -165,7 +165,7 @@ def run() -> int:
     report = "\n".join(lines) + f"\n{'OK' if not failures else f'{failures} FAILED'}\n"
     print(report, flush=True)
     if os.environ.get("FRIDAY_SELFTEST_OUT"):
-        Path(os.environ["FRIDAY_SELFTEST_OUT"]).write_text(report)
+        Path(os.environ["FRIDAY_SELFTEST_OUT"]).write_text(report, encoding="utf-8")
     return 1 if failures else 0
 
 

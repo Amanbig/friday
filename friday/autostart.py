@@ -94,4 +94,4 @@ def set_enabled(enabled: bool) -> None:
     if sys.platform == "darwin":
         entry.write_bytes(launch_agent(command))
     else:
-        entry.write_text(desktop_entry(command))
+        entry.write_text(desktop_entry(command), encoding="utf-8")
