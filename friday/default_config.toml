@@ -22,6 +22,7 @@ tts_voice = "en_GB-jenny_dioco-medium"   # female. Any Piper voice id works; dow
 wake_words = ["friday", "fry day", "fri day"]
 speak_replies = true
 tts_speed = 1.0                 # 0.6 (slow) .. 1.6 (fast)
+address_as = "sir"              # how Friday greets you ("sir", "boss", your name, or empty)
 input_device = ""               # microphone; empty = system default (pick one in Settings)
 output_device = ""              # speakers; empty = system default
 

@@ -252,3 +252,25 @@ def test_hud_and_settings_window_load_headless():
     assert bridge.error == "boom"
     assert hud.findChild(QObject, "settingsWindow") is not None
     assert "name" not in bridge.settingsState() and bridge.settingsState()["provider"]
+
+
+def test_greeting_follows_time_of_day_and_address():
+    from friday.core.assistant import greeting
+
+    assert greeting("sir", hour=8) == "Good morning, sir. All systems online."
+    assert greeting("boss", hour=14) == "Good afternoon, boss. All systems online."
+    assert greeting("", hour=22) == "Good evening. All systems online."
+
+
+def test_address_is_used_in_the_prompt_and_validated(isolated_home):
+    from friday.core.brain import Brain
+    from friday.core.memory import Memory
+    from friday.core.skills import SkillStore
+
+    ok, _ = settings.save({"address_as": "Boss"})
+    assert ok and config.voice_settings()["address_as"] == "Boss"
+    cfg = config.load_llm_config()
+    mem = Memory(":memory:")
+    brain = Brain(cfg, ToolRegistry(), client=object(), memory=mem, skills=SkillStore(mem))
+    assert "Address the user as Boss" in brain._system_prompt() and "{address_as}" not in brain._system_prompt()
+    assert not settings.save({"address_as": "{evil}"})[0]

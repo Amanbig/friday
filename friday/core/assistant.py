@@ -14,6 +14,16 @@ from friday.core.tools import registry
 NO_LLM = "I don't have a language model set up yet. Right-click me and open Settings."
 
 
+def greeting(address_as: str = "sir", hour: int | None = None) -> str:
+    """What Friday says at startup, e.g. "Good morning, sir. All systems online." """
+    import time
+
+    hour = time.localtime().tm_hour if hour is None else hour
+    part = "morning" if 5 <= hour < 12 else "afternoon" if 12 <= hour < 17 else "evening"
+    name = f", {address_as.strip()}" if address_as.strip() else ""
+    return f"Good {part}{name}. All systems online."
+
+
 class Assistant:
     def __init__(self, mute: bool = False, listen: bool = True) -> None:
         import friday.tools  # noqa: F401  (registers built-in and generated tools)
@@ -52,7 +62,7 @@ class Assistant:
         events.bus.subscribe("settings_saved", lambda _=None: threading.Thread(
             target=self._on_settings_saved, daemon=True, name="settings").start())
         if self.tts and self.brain and self._speak_replies:
-            self.tts.say("Friday online.")
+            self.tts.say(greeting(config.voice_settings()["address_as"]))
 
     # ---- configuration ---------------------------------------------------
     def reload(self) -> bool:

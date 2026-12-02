@@ -112,7 +112,7 @@ class Brain:
             kwargs: dict[str, Any] = {
                 "model": self.config.model,
                 "messages": [
-                    {"role": "system", "content": (self.config.system_prompt or DEFAULT_SYSTEM_PROMPT) + (f"\n\n{self._context}" if self._context else "")},
+                    {"role": "system", "content": self._system_prompt() + (f"\n\n{self._context}" if self._context else "")},
                     *self.history,
                 ],
             }
@@ -148,6 +148,11 @@ class Brain:
                 self._record_call(tc.function.name, tc.function.arguments, result)
                 self.history.append({"role": "tool", "tool_call_id": tc.id, "content": result[:4000]})
         return "I hit my step limit before finishing that."
+
+    def _system_prompt(self) -> str:
+        prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
+        address = self.config.address_as.strip() or "the user"
+        return prompt.replace("{address_as}", address)
 
     def _record_call(self, name: str, arguments: str, result: str) -> None:
         """Keep successful, non-meta tool calls so they can be saved as a skill."""

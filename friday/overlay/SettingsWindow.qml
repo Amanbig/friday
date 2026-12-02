@@ -59,6 +59,7 @@ ApplicationWindow {
         wakeField.text = info.wake_words.join(", ")
         speakSwitch.checked = info.speak_replies
         speedSlider.value = info.tts_speed
+        addressField.text = info.address_as
         inBox.model = deviceModel(info.input_devices, info.input_device)
         inBox.currentIndex = info.input_device === "" ? 0 : inBox.model.indexOf(info.input_device)
         outBox.model = deviceModel(info.output_devices, info.output_device)
@@ -180,6 +181,9 @@ ApplicationWindow {
                 FieldLabel { text: "Speakers" }
                 ComboBox { id: outBox; objectName: "outBox"; Layout.fillWidth: true }
                 Hint { text: "Where Friday's voice plays. Applies from the next sentence." }
+                FieldLabel { text: "Address me as" }
+                Field { id: addressField; objectName: "addressField"; placeholderText: "sir, boss, your name... (empty = no name)" }
+                Hint { text: "Used in the greeting (\"Good morning, sir.\") and in how Friday talks to you." }
                 Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud"; Layout.topMargin: 8 }
                 Item { Layout.fillHeight: true }
             }
@@ -299,6 +303,7 @@ ApplicationWindow {
                         wake_words: wakeField.text,
                         speak_replies: speakSwitch.checked,
                         tts_speed: speedSlider.value,
+                        address_as: addressField.text,
                         input_device: deviceValue(inBox),
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,

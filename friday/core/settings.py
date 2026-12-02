@@ -60,6 +60,7 @@ def get_state() -> dict:
         "wake_words": list(voice["wake_words"]),
         "speak_replies": bool(voice["speak_replies"]),
         "tts_speed": float(voice["tts_speed"]),
+        "address_as": str(voice["address_as"]),
         "input_device": voice["input_device"],
         "output_device": voice["output_device"],
         "input_devices": audio.list_devices("input"),
@@ -211,6 +212,9 @@ def save(values: dict) -> tuple[bool, str]:
         return False, "Speech speed must be a number."
     if not 0.6 <= speed <= 1.6:
         return False, "Speech speed must be between 0.6 and 1.6."
+    address_as = " ".join(str(values.get("address_as", current["address_as"])).split())
+    if len(address_as) > 30 or re.search(r"[{}<>\"]", address_as):
+        return False, "'Address me as' must be a short name (up to 30 characters)."
     devices = {}
     for kind in ("input", "output"):
         name = str(values.get(f"{kind}_device", current[f"{kind}_device"])).strip()
@@ -237,6 +241,7 @@ def save(values: dict) -> tuple[bool, str]:
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak
     voice["tts_speed"] = speed
+    voice["address_as"] = address_as
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:

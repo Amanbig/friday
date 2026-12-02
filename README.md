@@ -136,7 +136,7 @@ Flags combine, for example `./run.sh --text --no-overlay --mute` for a terminal-
 ./install-autostart.sh --remove   # undo
 ```
 
-**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday also says "Friday online." The text box works straight away.
+**First start:** loading the speech model takes about half a minute. The HUD shows "Loading speech model..." and then `Say "Friday" to wake me.` Friday greets you ("Good afternoon, sir. All systems online."). Change how it addresses you in Settings > Voice. The text box works straight away.
 
 ## Using it
 

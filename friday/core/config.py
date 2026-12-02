@@ -23,6 +23,7 @@ class LLMConfig:
     max_tool_rounds: int
     vision_model: str = ""
     system_prompt: str = ""  # empty = use the built-in prompt
+    address_as: str = "sir"
 
 
 def ensure_user_files() -> None:
@@ -80,6 +81,7 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         api_key=api_key,
         max_tool_rounds=int(llm.get("max_tool_rounds", 8)),
         system_prompt=str(llm.get("system_prompt", "")).strip(),
+        address_as=str(voice_settings(data)["address_as"]),
         vision_model=os.environ.get("FRIDAY_VISION_MODEL", p.get("vision_model", "")),
     )
 
@@ -93,6 +95,7 @@ VOICE_DEFAULTS = {
     "wake_words": ["friday", "fry day", "fri day"],
     "speak_replies": True,
     "tts_speed": 1.0,            # 1.0 = normal
+    "address_as": "sir",         # how Friday greets you; empty = no name
     "input_device": "",          # microphone name; empty = system default
     "output_device": "",         # speaker name; empty = system default
 }
