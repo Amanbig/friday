@@ -1,9 +1,10 @@
 """Bridge between the core event bus and QML."""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Property, Signal, Slot
+from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 
-from friday.core import events
+from friday.core import events, paths, settings
 
 
 class Bridge(QObject):
@@ -83,6 +84,26 @@ class Bridge(QObject):
         if text:
             self._setError("")
             events.bus.publish("user_text", text)
+
+    @Slot(result="QVariant")
+    def settingsState(self) -> dict:
+        return settings.get_state()
+
+    @Slot(str, str, str, str, str, result="QVariant")
+    def saveSettings(self, provider: str, model: str, vision_model: str, api_key: str, hotkey: str) -> dict:
+        try:
+            ok, message = settings.save(provider, model, vision_model, api_key, hotkey)
+        except Exception as exc:  # e.g. disk full or unreadable config; show it instead of failing silently
+            from friday.core import errors
+
+            ok, message = False, errors.report("settings", exc, show=False)
+        if ok:
+            events.bus.publish("settings_saved", None)
+        return {"ok": ok, "message": message}
+
+    @Slot()
+    def openConfigFolder(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.config_dir())))
 
     @Slot()
     def stop(self) -> None:

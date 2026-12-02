@@ -45,9 +45,16 @@ ApplicationWindow {
 
     Menu {
         id: menu
+        MenuItem { text: "Settings..."; onTriggered: settings.open() }
         MenuItem { text: "Stop"; onTriggered: bridge.stop() }
         MenuSeparator {}
         MenuItem { text: "Quit Friday"; onTriggered: bridge.quit() }
+    }
+
+    SettingsWindow { id: settings; objectName: "settingsWindow" }
+    Connections {
+        target: bridge
+        function onOpenSettingsRequested() { settings.open() }
     }
 
     Item {

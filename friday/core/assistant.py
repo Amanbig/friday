@@ -31,7 +31,9 @@ class Assistant:
 
         self.reload()
         events.bus.subscribe("user_text", self.submit)  # text typed into the HUD
-        events.bus.subscribe("settings_saved", lambda _=None: self._on_settings_saved())
+        # Off the GUI thread: reconfiguring waits for any request that is still running.
+        events.bus.subscribe("settings_saved", lambda _=None: threading.Thread(
+            target=self._on_settings_saved, daemon=True, name="settings").start())
         if self.tts and self.brain:
             self.tts.say("Friday online.")
 
