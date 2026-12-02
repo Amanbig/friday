@@ -91,7 +91,7 @@ ApplicationWindow {
         color: "#d8ecff"
         selectionColor: "#1d4f91"
         placeholderTextColor: "#6f8fb0"
-        font.family: "monospace"
+        font.family: bridge.monoFont
         font.pixelSize: 13
         background: Rectangle {
             radius: 6
@@ -200,7 +200,7 @@ ApplicationWindow {
                         wrapMode: TextArea.Wrap
                         color: "#d8ecff"
                         selectionColor: "#1d4f91"
-                        font.family: "monospace"
+                        font.family: bridge.monoFont
                         font.pixelSize: 12
                         background: Rectangle {
                             radius: 6

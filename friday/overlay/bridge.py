@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Property, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QFontDatabase
 
 from friday.core import config, events, paths, settings
 
@@ -78,6 +78,11 @@ class Bridge(QObject):
     @Property(str, notify=errorChanged)
     def error(self) -> str:
         return self._error
+
+    @Property(str, constant=True)
+    def monoFont(self) -> str:
+        """The system's fixed-width font (differs per OS: DejaVu Sans Mono, Consolas, Menlo...)."""
+        return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont).family()
 
     @staticmethod
     def _read_text_bar_mode() -> str:

@@ -4,7 +4,7 @@ import QtQuick.Controls
 ApplicationWindow {
     id: win
     width: 420
-    height: 620
+    height: 530
     visible: true
     color: "transparent"
     title: "Friday"
@@ -47,6 +47,7 @@ ApplicationWindow {
         default:          return "#3a8dff"
         }
     }
+    Behavior on accent { ColorAnimation { duration: 450 } }
 
     // Drag to move. Right-click opens the menu.
     MouseArea {
@@ -81,72 +82,13 @@ ApplicationWindow {
         function onTextBarModeChanged() { win.barShown = (bridge.textBarMode === "always") }
     }
 
-    Item {
+    Reactor {
         id: core
-        width: 300; height: 300
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 20
-
-        // Outer rotating ring
-        Canvas {
-            id: ring1
-            anchors.fill: parent
-            property real angle: 0
-            onAngleChanged: requestPaint()
-            NumberAnimation on angle {
-                from: 0; to: 360; loops: Animation.Infinite
-                duration: bridge.state === "thinking" ? 2500 : 12000
-            }
-            onPaint: {
-                var c = getContext("2d"); c.reset()
-                c.translate(width / 2, height / 2)
-                c.rotate(angle * Math.PI / 180)
-                c.strokeStyle = win.accent; c.lineWidth = 3
-                for (var i = 0; i < 4; i++) {
-                    c.beginPath()
-                    c.arc(0, 0, 140, i * Math.PI / 2, i * Math.PI / 2 + 1.1)
-                    c.stroke()
-                }
-            }
-        }
-
-        // Inner counter-rotating ring
-        Canvas {
-            id: ring2
-            anchors.fill: parent
-            property real angle: 0
-            onAngleChanged: requestPaint()
-            NumberAnimation on angle {
-                from: 360; to: 0; loops: Animation.Infinite
-                duration: bridge.state === "thinking" ? 1800 : 8000
-            }
-            onPaint: {
-                var c = getContext("2d"); c.reset()
-                c.translate(width / 2, height / 2)
-                c.rotate(angle * Math.PI / 180)
-                c.strokeStyle = win.accent; c.lineWidth = 1.5
-                c.setLineDash([6, 10])
-                c.beginPath(); c.arc(0, 0, 118, 0, Math.PI * 2); c.stroke()
-            }
-        }
-
-        // Pulsing core, scales with audio level
-        Rectangle {
-            anchors.centerIn: parent
-            property real base: bridge.state === "idle" ? 0.55 : 0.7
-            width: 150 * (base + bridge.level * 0.5)
-            height: width; radius: width / 2
-            color: "transparent"
-            border.color: win.accent; border.width: 3
-            opacity: 0.9
-            Behavior on width { NumberAnimation { duration: 80 } }
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width * 0.55; height: width; radius: width / 2
-                color: win.accent; opacity: 0.35
-            }
-        }
+        y: 8
+        accent: win.accent
+        state: bridge.state
+        level: bridge.level
     }
 
     Text {
@@ -156,7 +98,7 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         text: "F.R.I.D.A.Y  //  " + bridge.state.toUpperCase()
         color: win.accent
-        font.family: "monospace"; font.pixelSize: 16; font.letterSpacing: 2
+        font.family: bridge.monoFont; font.pixelSize: 16; font.letterSpacing: 2
     }
 
     Text {
@@ -173,7 +115,7 @@ ApplicationWindow {
         elide: Text.ElideRight
         text: bridge.transcript
         color: "#d8ecff"
-        font.family: "monospace"; font.pixelSize: 14
+        font.family: bridge.monoFont; font.pixelSize: 14
         Behavior on opacity { NumberAnimation { duration: 700 } }
     }
 
@@ -216,7 +158,7 @@ ApplicationWindow {
             text: bridge.error
             wrapMode: Text.WordWrap
             color: "#ffb4b4"
-            font.family: "monospace"; font.pixelSize: 12
+            font.family: bridge.monoFont; font.pixelSize: 12
         }
         MouseArea { anchors.fill: parent; onClicked: bridge.clearError() }
     }
@@ -243,7 +185,7 @@ ApplicationWindow {
         color: "#d8ecff"
         placeholderTextColor: "#6f8fb0"
         selectionColor: "#1d4f91"
-        font.family: "monospace"; font.pixelSize: 14
+        font.family: bridge.monoFont; font.pixelSize: 14
         leftPadding: 12; rightPadding: 12
         background: Rectangle {
             radius: 8
