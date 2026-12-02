@@ -37,4 +37,9 @@ def run() -> int:
     if not engine.rootObjects():
         print("[error] the HUD failed to load (see the Qt messages above)", file=sys.stderr)
         return 1
-    return app.exec()
+    code = app.exec()
+    # Destroy the HUD before the bridge it reads from. Otherwise Python may free the bridge first, and the
+    # HUD's bindings briefly see it as null while Qt tears down ("Cannot read property ... of null").
+    del engine
+    del bridge
+    return code
