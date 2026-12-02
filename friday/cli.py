@@ -44,7 +44,7 @@ def stdin_loop(assistant) -> None:
     for line in sys.stdin:
         line = line.strip()
         if line:
-            assistant.handle(line)
+            assistant.submit(line)  # don't block: a yes/no question may need the next line
 
 
 def _version() -> str:
@@ -99,6 +99,7 @@ def main() -> int:
         return 0
 
     errors.install_hooks()
+    errors.enable_thread_dumps()
     assistant = None
     if args.demo:
         threading.Thread(target=demo, daemon=True).start()
@@ -108,6 +109,9 @@ def main() -> int:
         assistant = Assistant(mute=args.mute, listen=not args.text)
 
     if args.no_overlay:
+        import signal
+
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
         try:
             if args.text and assistant:
                 stdin_loop(assistant)
@@ -115,13 +119,34 @@ def main() -> int:
                 threading.Event().wait()
         except KeyboardInterrupt:
             pass
-        return 0
+        return _exit(assistant, 0)
 
     if args.text and assistant:
         threading.Thread(target=stdin_loop, args=(assistant,), daemon=True).start()
     from friday.overlay.app import run
 
-    return run()
+    return _exit(assistant, run())
+
+
+def _exit(assistant, code: int) -> int:
+    """Stop the background parts, then end the process.
+
+    Background threads can be inside C code that doesn't return on its own (the X11 hotkey listener waits
+    on the display, PortAudio on the sound card), and Python's normal teardown can wait on them. Everything
+    Friday stores is written as it happens, so after a clean stop it is safe to end the process directly.
+    """
+    import logging
+    import os
+
+    if assistant is not None:
+        try:
+            assistant.shutdown()
+        except Exception:
+            pass
+    logging.shutdown()
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":

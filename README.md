@@ -319,6 +319,16 @@ Paste the key again in Settings. Keys are stored in `~/.config/friday/.env`.
 **Friday starts but says it has no language model.**
 No API key is set for the chosen provider. Friday opens Settings automatically. Add the key and press Save. No restart is needed.
 
+**Friday seems stuck.**
+Press `Ctrl+Shift+F12` or type "stop". That cancels a slow model request at once, cuts off speech and denies any pending question. Friday also recovers by itself from the usual causes:
+
+- A speaker that stops accepting audio: after 4 seconds Friday stops talking, says so in the HUD, and keeps listening.
+- A microphone that stops sending audio: after 5 seconds it says so and reopens the microphone, retrying with a growing delay.
+- A shell command that leaves a program running (`firefox &`): Friday no longer waits for that program to close.
+- A yes/no question: you can type the answer as well as say it. With no answer, it counts as "no" after 20 seconds.
+
+If it is still stuck, run `kill -USR1 $(pgrep -f "friday")` on Linux or macOS. That writes what every part of Friday is doing to `friday.log` without stopping it, so you can attach it to a bug report. Ctrl+C and closing from the HUD menu now quit at once.
+
 **Something broke and I want details.**
 The HUD banner gives a short reason. The full traceback is in `~/.local/share/friday/logs/friday.log`. Errors are also printed to the terminal if you started Friday from one.
 

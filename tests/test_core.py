@@ -346,3 +346,67 @@ def test_list_models_from_an_openai_style_server(isolated_home):
         assert "rejected" in errors.describe(err.value)
     finally:
         server.shutdown()
+
+
+# ---- things that used to hang ------------------------------------------------------------------
+def test_shell_command_that_leaves_a_program_running_returns_at_once():
+    import time
+
+    from friday.core import proc
+
+    start = time.time()
+    code, out = proc.run("sleep 30 & echo started", shell=True, timeout=10)
+    assert (code, out.strip()) == (0, "started") and time.time() - start < 5
+
+
+def test_shell_timeout_kills_the_whole_command():
+    from friday.core import proc
+
+    code, _ = proc.run("sleep 30", shell=True, timeout=1)
+    assert code is None
+
+
+def test_typed_answer_reaches_a_pending_question():
+    import threading
+    import time
+
+    from friday.core.assistant import Assistant
+    from friday.core.permissions import confirmation
+
+    a = Assistant.__new__(Assistant)
+    confirmation.set_speaker(lambda text: None)
+    result = {}
+    asker = threading.Thread(target=lambda: result.setdefault("v", confirmation.ask("Delete it?", timeout=5)))
+    asker.start()
+    time.sleep(0.5)
+    a.submit("yes")
+    asker.join(6)
+    assert result["v"] is True
+
+
+def test_stop_interrupts_a_slow_model_call():
+    import threading
+    import time
+
+    from friday.core import events
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    class Slow:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    time.sleep(10)
+
+    mem = Memory(":memory:")
+    brain = Brain(LLMConfig("x", "http://x", "m", "k", 8), ToolRegistry(), client=Slow, memory=mem, skills=SkillStore(mem))
+    threading.Timer(0.5, lambda: events.bus.publish("stop", None)).start()
+    start = time.time()
+    assert brain.respond("hi") == "Stopped." and time.time() - start < 3
+
+
+def test_user_facing_errors_keep_their_message():
+    assert errors.describe(errors.UserFacingError("The microphone isn't sending any audio.")) == \
+        "The microphone isn't sending any audio."

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from friday.core import paths
+from friday.core import proc as proc_util
 from friday.core.permissions import audit, authorize
 from friday.core.tools import registry, tool
 
@@ -109,17 +110,16 @@ def _run_sandbox(path: Path, name: str, mode: str, args: dict | None = None, tim
         else:
             cmd = [sys.executable, "-I", str(RUNNER), str(path), name, mode]
             stdin_data = json.dumps(args or {})
-        try:
-            proc = subprocess.run(cmd, input=stdin_data, capture_output=True, text=True, timeout=timeout, cwd=scratch)
-        except subprocess.TimeoutExpired:
+        code, output = proc_util.run(cmd, timeout=timeout, cwd=scratch, input_text=stdin_data)
+        if code is None:
             return {"ok": False, "error": f"Timed out after {timeout}s."}
         if frozen and result_file.exists():
             return json.loads(result_file.read_text())
-    lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
+    lines = [ln for ln in output.strip().splitlines() if ln.strip()]
     try:
         return json.loads(lines[-1])
     except (IndexError, json.JSONDecodeError):
-        return {"ok": False, "error": (proc.stderr.strip() or "No output from tool.")[-500:]}
+        return {"ok": False, "error": (output.strip() or "No output from tool.")[-500:]}
 
 
 def _make_wrapper(path: Path, name: str, doc: str) -> Callable[..., Any]:

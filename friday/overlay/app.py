@@ -1,14 +1,14 @@
 """Overlay entry point."""
 from __future__ import annotations
 
+import signal
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QSurfaceFormat
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtGui import QGuiApplication, QSurfaceFormat
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtGui import QGuiApplication
 
 from friday.overlay.bridge import Bridge
 
@@ -21,6 +21,16 @@ def run() -> int:
     QQuickStyle.setStyle("Basic")  # consistent look; the native styles ignore our dark palette
     app = QGuiApplication(sys.argv)
     bridge = Bridge()
+    app.aboutToQuit.connect(bridge.detach)
+
+    # Ctrl+C / `kill`: Qt's event loop is C++ code, and Python only runs signal handlers when it gets control
+    # back. A short no-op timer hands it control a few times a second, so these handlers actually run.
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: app.quit())
+    tick = QTimer()
+    tick.timeout.connect(lambda: None)
+    tick.start(200)
+
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("bridge", bridge)
     engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("Hud.qml"))))

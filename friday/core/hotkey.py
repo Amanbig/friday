@@ -37,6 +37,16 @@ def start():
         return None
 
 
+def stop() -> None:
+    global _listener
+    if _listener is not None:
+        try:
+            _listener.stop()
+        except Exception:
+            pass
+        _listener = None
+
+
 def restart():
     """Apply changed hotkeys: stop the current listener and start a new one."""
     global _listener

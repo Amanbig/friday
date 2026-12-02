@@ -15,6 +15,7 @@ from friday.core import audio as audio_devices, errors, events, tts_engines
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 _TAIL_S = 0.4  # keep the mic muted briefly after playback to skip echo
 BLOCK = 1024
+STALL_S = 4.0  # an audio write normally takes well under a second; longer means the device has stalled
 
 
 class VoiceOutput:
@@ -28,9 +29,36 @@ class VoiceOutput:
         self._lock = threading.Lock()  # guards engine switching
         self._queue: "queue.Queue[str | None]" = queue.Queue()
         self._interrupt = threading.Event()
-        self._thread = threading.Thread(target=self._run, daemon=True, name="voice-output")
-        self._thread.start()
+        self._generation = 0              # bumped when a stalled worker is abandoned
+        self._busy_since: float | None = None  # when the current device call (open/write) started
+        self._stream = None
+        self._start_worker()
+        threading.Thread(target=self._watchdog, daemon=True, name="voice-output-watchdog").start()
         events.bus.subscribe("stop", lambda _=None: self.stop())
+
+    def _start_worker(self) -> None:
+        self._generation += 1
+        gen = self._generation
+        self._thread = threading.Thread(target=self._run, args=(gen,), daemon=True, name=f"voice-output-{gen}")
+        self._thread.start()
+
+    def _watchdog(self) -> None:
+        """If the speaker stops accepting audio, free the mic and the HUD and carry on with a fresh worker."""
+        while True:
+            time.sleep(0.5)
+            since = self._busy_since
+            if since is None or time.monotonic() - since < STALL_S:
+                continue
+            self._busy_since = None
+            stream, self._stream = self._stream, None
+            if stream is not None:  # aborting can itself block on a broken device, so do it off this thread
+                threading.Thread(target=lambda: _quiet_abort(stream), daemon=True).start()
+            self._start_worker()   # the stuck worker exits by itself if the device ever comes back
+            events.speaking.clear()
+            events.bus.publish("level", 0.0)
+            events.bus.publish("state", events.IDLE)
+            errors.report("speech output", "The speaker isn't responding, so I stopped talking. "
+                                           "Check the output device in Settings > Voice.")
 
     def configure(self, device: str, speed: float) -> None:
         """Change speaker and speech speed. Takes effect from the next sentence."""
@@ -77,10 +105,16 @@ class VoiceOutput:
                 self._engine = loaded
         return loaded
 
-    def _run(self) -> None:
-        while True:
-            text = self._queue.get()
+    def _run(self, gen: int) -> None:
+        while gen == self._generation:
+            try:
+                text = self._queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
             if text is None:
+                return
+            if gen != self._generation:  # abandoned while waiting: hand the text to the new worker
+                self._queue.put(text)
                 return
             self._interrupt.clear()
             events.speaking.set()
@@ -91,6 +125,9 @@ class VoiceOutput:
             except Exception as exc:  # audio device errors must not kill the thread
                 errors.report("speech output", exc)
             finally:
+                self._busy_since = None
+                if gen != self._generation:  # the watchdog already cleaned up after us
+                    return
                 events.bus.publish("level", 0.0)
                 if self._queue.empty():
                     time.sleep(_TAIL_S)
@@ -100,10 +137,13 @@ class VoiceOutput:
     def _speak(self, text: str) -> None:
         engine = self._load()
         events.bus.publish("transcript", text)  # replaces any download progress shown while loading
+        self._busy_since = time.monotonic()
         with sd.OutputStream(
             samplerate=engine.sample_rate, channels=1, dtype="int16",
             device=audio_devices.resolve(self.device, "output"),
         ) as out:
+            self._stream = out
+            self._busy_since = None
             for sentence in _SENTENCE_RE.split(text):
                 if not sentence.strip():
                     continue
@@ -114,4 +154,14 @@ class VoiceOutput:
                         block = audio[i : i + BLOCK]
                         rms = float(np.sqrt(np.mean((block / 32768.0) ** 2)))
                         events.bus.publish("level", min(1.0, rms * 5))
+                        self._busy_since = time.monotonic()
                         out.write(block.reshape(-1, 1))
+                        self._busy_since = None
+            self._stream = None
+
+
+def _quiet_abort(stream) -> None:
+    try:
+        stream.abort(ignore_errors=True)
+    except Exception:
+        pass

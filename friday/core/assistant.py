@@ -122,13 +122,23 @@ class Assistant:
         self._apply_voice_settings()
         self.reload()
 
+    def shutdown(self) -> None:
+        """Stop listening, talking and the hotkeys (called when Friday quits)."""
+        events.bus.publish("stop", None)
+        if self.voice_input:
+            self.voice_input.stop()
+        hotkey.stop()
+
     # ---- commands ----------------------------------------------------------
     def _on_voice_command(self, command: str) -> None:
         print(f"[command] {command}", flush=True)
         self.submit(command)
 
     def submit(self, text: str) -> None:
-        """Handle a command on a background thread (voice and HUD input)."""
+        """Handle a command on a background thread (voice, HUD and terminal input)."""
+        if confirmation.offer(text):  # an answer to "Okay? Say yes or no." typed instead of spoken
+            events.bus.publish("transcript", text)
+            return
         if is_stop(text):  # "stop" typed in the HUD works like the spoken one
             events.bus.publish("stop", None)
             events.bus.publish("transcript", "Stopped.")

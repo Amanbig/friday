@@ -14,6 +14,12 @@ from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
+LLM_TIMEOUT_S = 45     # one attempt; the SDK retries once on connection errors and 5xx
+LLM_RETRIES = 1
+
+
+class Cancelled(Exception):
+    """The user pressed Stop while the model was still answering."""
 
 
 class Brain:
@@ -24,7 +30,8 @@ class Brain:
         if client is None:
             from openai import OpenAI
 
-            client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=60)
+            client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=LLM_TIMEOUT_S,
+                            max_retries=LLM_RETRIES)
         self.client = client
         self.config = config
         self.registry = registry
@@ -49,7 +56,8 @@ class Brain:
             from openai import OpenAI
 
             self.config = config
-            self.client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=60)
+            self.client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=LLM_TIMEOUT_S,
+                                 max_retries=LLM_RETRIES)
 
     def respond(self, text: str) -> str:
         with self._lock:
@@ -118,8 +126,9 @@ class Brain:
             }
             if self.registry.names():
                 kwargs["tools"] = self.registry.schemas()
-            msg = self.client.chat.completions.create(**kwargs).choices[0].message
-            if self._cancel.is_set():  # stopped while the model was thinking: drop its answer
+            try:
+                msg = self._ask_model(kwargs)
+            except Cancelled:  # stopped while the model was thinking: its answer is dropped when it arrives
                 return "Stopped."
 
             entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
@@ -153,6 +162,27 @@ class Brain:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
         address = self.config.address_as.strip() or "the user"
         return prompt.replace("{address_as}", address)
+
+    def _ask_model(self, kwargs: dict):
+        """Call the model on a worker thread so Stop takes effect at once instead of after the request ends."""
+        box: dict = {}
+        done = threading.Event()
+
+        def call() -> None:
+            try:
+                box["msg"] = self.client.chat.completions.create(**kwargs).choices[0].message
+            except BaseException as exc:  # re-raised on the caller's thread
+                box["error"] = exc
+            finally:
+                done.set()
+
+        threading.Thread(target=call, daemon=True, name="llm-request").start()
+        while not done.wait(0.1):
+            if self._cancel.is_set():
+                raise Cancelled()
+        if "error" in box:
+            raise box["error"]
+        return box["msg"]
 
     def _record_call(self, name: str, arguments: str, result: str) -> None:
         """Keep successful, non-meta tool calls so they can be saved as a skill."""

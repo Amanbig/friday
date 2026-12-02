@@ -14,6 +14,10 @@ from friday.core import events, paths
 _logger: logging.Logger | None = None
 
 
+class UserFacingError(RuntimeError):
+    """An error whose message is already written for the user, so it is shown as is."""
+
+
 def _log() -> logging.Logger:
     global _logger
     if _logger is None:
@@ -31,6 +35,8 @@ def _log() -> logging.Logger:
 
 def describe(exc: BaseException) -> str:
     """A short, plain sentence for the user (shown in the HUD and spoken)."""
+    if isinstance(exc, UserFacingError):
+        return str(exc)
     try:
         import openai
     except ImportError:  # pragma: no cover
@@ -93,6 +99,25 @@ def guarded_loop(name: str, fn: Callable[[], None], stop: threading.Event, first
             delay = first_delay
         stop.wait(delay)
         delay = min(delay * 2, max_delay)
+
+
+def enable_thread_dumps() -> None:
+    """`kill -USR1 <pid>` writes every thread's stack to friday.log: the way to see where a hang is."""
+    import faulthandler
+    import signal
+
+    if not hasattr(signal, "SIGUSR1"):  # Windows
+        return
+    try:
+        paths.logs_dir().mkdir(parents=True, exist_ok=True)
+        global _dump_file
+        _dump_file = open(paths.logs_dir() / "friday.log", "a")  # kept open: faulthandler writes to the fd
+        faulthandler.register(signal.SIGUSR1, file=_dump_file, all_threads=True)
+    except (OSError, ValueError, RuntimeError):
+        pass
+
+
+_dump_file = None
 
 
 def install_hooks() -> None:

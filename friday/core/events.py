@@ -23,6 +23,11 @@ class EventBus:
         with self._lock:
             self._handlers[topic].append(handler)
 
+    def unsubscribe(self, topic: str, handler: Handler) -> None:
+        with self._lock:
+            if handler in self._handlers[topic]:
+                self._handlers[topic].remove(handler)
+
     def publish(self, topic: str, payload: Any = None) -> None:
         with self._lock:
             handlers = list(self._handlers[topic])

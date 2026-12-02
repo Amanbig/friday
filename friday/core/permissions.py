@@ -79,8 +79,10 @@ class Confirmation:
             # Wait for TTS to finish before the timeout starts, so long questions aren't cut off.
             from friday.core import events
 
+            # ...but never wait forever: if the speaker is stalled, start listening anyway after 30 s.
             time.sleep(0.3)
-            while events.speaking.is_set():
+            deadline = time.monotonic() + 30
+            while events.speaking.is_set() and time.monotonic() < deadline and not self._event.is_set():
                 time.sleep(0.1)
             self._event.wait(timeout)
             self.pending = False

@@ -24,6 +24,7 @@ MIN_SPEECH_S = 0.3
 END_SILENCE_S = 0.7
 MAX_UTTERANCE_S = 15
 FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
+MIC_SILENT_S = 5.0     # an open mic delivers a block every 30 ms; nothing for this long means it's stuck
 
 DEFAULT_WAKE_WORDS = ["friday", "fry day", "fri day"]
 
@@ -69,6 +70,7 @@ class VoiceInput:
         self._restart = threading.Event()  # set to reopen the mic (e.g. after changing the device)
         self._thread: threading.Thread | None = None
         self._model = None
+        self._last_audio = time.monotonic()
 
     # ---- lifecycle -------------------------------------------------------
     def start(self) -> None:
@@ -113,13 +115,28 @@ class VoiceInput:
         )
         return " ".join(s.text.strip() for s in segments).strip()
 
+    def _next_block(self) -> np.ndarray | None:
+        """The next 30 ms of audio, or None after a short wait. Raises if the mic has gone silent."""
+        try:
+            block = self._audio.get(timeout=0.2)
+        except queue.Empty:
+            if time.monotonic() - self._last_audio > MIC_SILENT_S:
+                # Raising makes guarded_loop report it and reopen the microphone after a pause.
+                raise errors.UserFacingError(
+                    "The microphone isn't sending any audio. I'll keep retrying. Check it in Settings > Listening.")
+            return None
+        self._last_audio = time.monotonic()
+        return block
+
     def _calibrate(self, seconds: float = 1.0) -> float:
         """Measure ambient noise and return a speech threshold."""
         levels = []
         end = time.time() + seconds
-        while time.time() < end:
-            levels.append(float(np.sqrt(np.mean(self._audio.get() ** 2))))
-        return max(0.01, float(np.percentile(levels, 90)) * 3)
+        while time.time() < end and not self._stop.is_set():
+            block = self._next_block()
+            if block is not None:
+                levels.append(float(np.sqrt(np.mean(block ** 2))))
+        return max(0.01, float(np.percentile(levels, 90)) * 3) if levels else 0.01
 
     def _run(self) -> None:
         """Run listening sessions until stopped. A session ends early when the mic changes."""
@@ -132,6 +149,7 @@ class VoiceInput:
         self._load_model()
         while not self._audio.empty():  # drop audio from a previous device
             self._audio.get_nowait()
+        self._last_audio = time.monotonic()
         with sd.InputStream(
             samplerate=SAMPLE_RATE, channels=1, dtype="float32",
             blocksize=BLOCK, device=audio_devices.resolve(self.device, "input"), callback=self._callback,
@@ -183,9 +201,8 @@ class VoiceInput:
         silence = 0.0
         started = 0.0
         while not self._stop.is_set() and not self._restart.is_set():
-            try:
-                block = self._audio.get(timeout=0.2)
-            except queue.Empty:
+            block = self._next_block()
+            if block is None:
                 continue
             if events.speaking.is_set():  # don't listen to ourselves
                 speaking, chunks, silence = False, [], 0.0

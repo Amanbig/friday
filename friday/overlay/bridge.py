@@ -37,12 +37,23 @@ class Bridge(QObject):
         self._errorIn.connect(self._setError)
         self._openSettingsIn.connect(self.openSettingsRequested)
         self._toggleBarIn.connect(self.toggleTextBarRequested)
-        events.bus.subscribe("state", self._stateIn.emit)
-        events.bus.subscribe("level", lambda v: self._levelIn.emit(float(v)))
-        events.bus.subscribe("transcript", self._transcriptIn.emit)
-        events.bus.subscribe("error", lambda p: self._errorIn.emit(str(p.get("message", p)) if isinstance(p, dict) else str(p)))
-        events.bus.subscribe("open_settings", lambda _=None: self._openSettingsIn.emit())
-        events.bus.subscribe("toggle_text_bar", lambda _=None: self._toggleBarIn.emit())
+        self._subscriptions = [
+            ("state", self._stateIn.emit),
+            ("level", lambda v: self._levelIn.emit(float(v))),
+            ("transcript", self._transcriptIn.emit),
+            ("error", lambda p: self._errorIn.emit(str(p.get("message", p)) if isinstance(p, dict) else str(p))),
+            ("open_settings", lambda _=None: self._openSettingsIn.emit()),
+            ("toggle_text_bar", lambda _=None: self._toggleBarIn.emit()),
+        ]
+        for topic, handler in self._subscriptions:
+            events.bus.subscribe(topic, handler)
+
+    def detach(self) -> None:
+        """Stop receiving events. Called before Qt destroys this object, so background threads that are
+        still talking (voice input, speech) don't hit a deleted Qt object while Friday quits."""
+        for topic, handler in self._subscriptions:
+            events.bus.unsubscribe(topic, handler)
+        self._subscriptions = []
 
     @Slot(str)
     def _setState(self, value: str) -> None:

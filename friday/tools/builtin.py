@@ -13,6 +13,7 @@ from pathlib import Path
 import psutil
 from send2trash import send2trash
 
+from friday.core import proc
 from friday.core.permissions import authorize, classify_command
 from friday.core.tools import tool
 
@@ -57,15 +58,12 @@ def run_shell(command: str, timeout: int = 30) -> str:
         return "Refused: that command is too dangerous to run."
     if not authorize(f"run the command {command}", level):
         return "The user declined."
-    try:
-        proc = subprocess.run(
-            command, shell=True, capture_output=True, text=True,
-            timeout=min(max(timeout, 1), 300), cwd=Path.home(),
-        )
-    except subprocess.TimeoutExpired:
-        return f"Command timed out after {timeout}s."
-    out = (proc.stdout + proc.stderr).strip()
-    return _clip(f"exit {proc.returncode}\n{out}" if proc.returncode else out or "Done (no output).")
+    timeout = min(max(int(timeout), 1), 300)
+    code, out = proc.run(command, shell=True, timeout=timeout, cwd=Path.home())
+    out = out.strip()
+    if code is None:
+        return _clip(f"Command timed out after {timeout}s and was stopped.\n{out}".strip())
+    return _clip(f"exit {code}\n{out}" if code else out or "Done (no output).")
 
 
 @tool
