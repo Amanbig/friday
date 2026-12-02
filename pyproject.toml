@@ -1,6 +1,6 @@
 [project]
 name = "friday"
-version = "0.1.0"
+dynamic = ["version"]  # comes from the git tag (see [tool.hatch.version])
 description = "Voice-controlled assistant for your computer"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -25,8 +25,17 @@ dependencies = [
 friday = "friday.cli:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"                      # v1.2.3 tag -> version 1.2.3
+
+[tool.hatch.version.raw-options]
+fallback_version = "0.0.0"          # used when there is no git metadata (e.g. a source tarball)
+
+[tool.hatch.build.hooks.vcs]
+version-file = "friday/_version.py" # read by `friday --version`
 
 [tool.hatch.build.targets.wheel]
 packages = ["friday"]
@@ -35,3 +44,9 @@ packages = ["friday"]
 # pynput pulls in evdev, which needs kernel headers to build and is only used on Wayland.
 # This project targets X11, so make that requirement unsatisfiable and skip it.
 override-dependencies = ["evdev; sys_platform == 'never'"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

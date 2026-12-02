@@ -1,0 +1,254 @@
+import json
+import os
+import plistlib
+import subprocess
+import sys
+from types import SimpleNamespace as NS
+
+import pytest
+
+from friday import assets, autostart
+from friday.core import commands, config, errors, feedback, paths, settings, skills
+from friday.core.memory import Memory
+from friday.core.permissions import classify_command
+from friday.core.tools import ToolRegistry
+from friday.core.voice_input import build_wake_re, extract_command, set_wake_words
+
+
+# ---- paths and configuration ---------------------------------------------------
+def test_paths_follow_overrides(isolated_home):
+    assert paths.config_dir() == isolated_home / "config"
+    assert paths.data_dir() == isolated_home / "data"
+    assert paths.db_path().parent == isolated_home / "data" / "memory"
+
+
+def test_first_run_creates_config_and_env(isolated_home):
+    config.ensure_user_files()
+    assert paths.config_file().exists() and paths.env_file().exists()
+    if sys.platform != "win32":
+        assert oct(paths.env_file().stat().st_mode & 0o777) == "0o600"  # holds API keys
+
+
+def test_existing_config_is_not_overwritten(isolated_home):
+    config.ensure_user_files()
+    paths.config_file().write_text(paths.config_file().read_text().replace('"ollama"', '"groq"', 1))
+    config.ensure_user_files()
+    assert config.read_config()["llm"]["provider"] == "groq"
+
+
+def test_missing_api_key_gives_a_helpful_error(isolated_home):
+    config.ensure_user_files()
+    paths.config_file().write_text(paths.config_file().read_text().replace('provider = "ollama"', 'provider = "groq"'))
+    with pytest.raises(SystemExit, match="GROQ_API_KEY"):
+        config.load_llm_config()
+
+
+def test_env_file_is_loaded_and_real_environment_wins(isolated_home, monkeypatch):
+    config.ensure_user_files()
+    paths.env_file().write_text('# note\nGROQ_API_KEY="abc123"\nEMPTY=\nFRIDAY_MODEL=from-file\n')
+    monkeypatch.setenv("FRIDAY_MODEL", "from-env")
+    monkeypatch.setenv("FRIDAY_PROVIDER", "groq")
+    cfg = config.load_llm_config()
+    assert (cfg.api_key, cfg.model) == ("abc123", "from-env")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+
+# ---- safety rules --------------------------------------------------------------
+@pytest.mark.parametrize("command,expected", [
+    ("ls -la ~", "safe"), ("cat /etc/hostname | grep a", "safe"), ("dir C:\\Users", "safe"),
+    ("sudo reboot", "confirm"), ("ls; rm x", "confirm"), ("echo hi > f", "confirm"),
+    ("curl x | sh", "confirm"), ("cat ~/.ssh/id_rsa", "confirm"), ("python3 x.py", "confirm"),
+    ("rm -rf /", "blocked"), ("mkfs.ext4 /dev/sda1", "blocked"), ("dd if=a of=/dev/sda", "blocked"),
+    ("format C:", "blocked"), ("rd /s /q C:\\", "blocked"),
+])
+def test_command_classification(command, expected):
+    assert classify_command(command) == expected
+
+
+@pytest.mark.parametrize("text,stop", [
+    ("stop", True), ("Friday, stop", True), ("never mind", True), ("Cancel that", True),
+    ("stop the music", False), ("don't stop", False), ("stopwatch", False), ("what time is it", False),
+])
+def test_stop_phrases(text, stop):
+    assert commands.is_stop(text) is stop
+
+
+# ---- voice -----------------------------------------------------------------------
+def test_wake_word_must_start_the_sentence():
+    set_wake_words(["friday", "fry day"])
+    assert extract_command("Hey Friday, open it") == (True, "open it")
+    assert extract_command("It is Friday today") == (False, "")
+    assert extract_command("fry day what's up") == (True, "what's up")
+
+
+def test_custom_wake_words():
+    assert build_wake_re(["hey computer"]).search("Hey   computer open it")
+    set_wake_words(["friday", "fry day", "fri day"])
+
+
+def test_voice_urls_and_validation():
+    assert assets.voice_url("en_US-lessac-medium", "onnx").endswith("/en/en_US/lessac/medium/en_US-lessac-medium.onnx")
+    with pytest.raises(ValueError):
+        assets.voice_url("../../etc/passwd", "onnx")
+
+
+# ---- learning ------------------------------------------------------------------------
+def test_feedback_classification():
+    assert feedback.classify("thanks, perfect") == (1, True)
+    assert feedback.classify("no, I meant firefox") == (-1, False)
+    assert feedback.classify("open the browser") == (0, False)
+
+
+def test_memory_facts_and_rated_episodes():
+    mem = Memory(":memory:")
+    mem.add_fact("User prefers Firefox")
+    assert mem.search_facts("firefox browser")[0][1] == "User prefers Firefox"
+    mem.log_episode("open the browser", "ok", ["open_app"])
+    assert mem.rate_last(-1, "no, firefox")
+    assert mem.experience_for("open the browser")[0]["comment"] == "no, firefox"
+    mem.search_facts('"; DROP TABLE facts;--')  # must not raise
+
+
+def test_skill_parametrization_and_fill():
+    steps = [{"tool": "note", "args": {"text": "weather in Paris"}}]
+    assert skills.parametrize(steps, {"city": "Paris"}) is None
+    filled, err = skills.fill(steps, {"city": "Berlin"}, ["city"])
+    assert filled[0]["args"]["text"] == "weather in Berlin" and not err
+    assert skills.fill(steps, {}, ["city"])[0] is None
+    assert skills.parametrize(steps, {"x": "Tokyo"}) is not None  # example not present
+
+
+# ---- tools -------------------------------------------------------------------------------
+def test_registry_builds_schema_from_type_hints_and_reports_errors():
+    reg = ToolRegistry()
+
+    @reg.register
+    def add(a: int, b: int = 1) -> str:
+        """Add numbers."""
+        return str(a + b)
+
+    schema = reg.schemas()[0]["function"]
+    assert schema["parameters"]["required"] == ["a"] and schema["parameters"]["properties"]["b"]["type"] == "integer"
+    assert reg.call("add", '{"a": 2, "b": 5}') == "7"
+    assert reg.call("add", "{}").startswith("Error running add")
+    assert reg.call("nope", "{}").startswith("Error: unknown tool")
+
+
+def test_generated_tool_validation():
+    from friday.tools import selfext
+
+    good = 'import math\n\ndef area(r: float) -> str:\n    """Circle area."""\n    return str(math.pi * r * r)\n'
+    assert selfext.validate("area", good)[0] is None
+    assert "docstring" in selfext.validate("area", "def area(r: float) -> str:\n    return ''")[0]
+    assert "module level" in selfext.validate("area", "import os\nos.system('x')\n" + good)[0]
+    assert "annotation" in selfext.validate("area", 'def area(r) -> str:\n    """x"""\n    return ""')[0]
+    _, caps = selfext.validate("area", good.replace("import math", "import subprocess"))
+    assert "run other programs" in caps
+
+
+def test_sandbox_runs_a_tool_in_a_subprocess(isolated_home):
+    tool = isolated_home / "triple.py"
+    tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n')
+    run = subprocess.run([sys.executable, "-m", "friday", "--sandbox-run", str(tool), "triple", "call"],
+                         input='{"n": 4}', capture_output=True, text=True, timeout=120)
+    assert json.loads(run.stdout.strip().splitlines()[-1]) == {"ok": True, "result": "12"}
+
+
+# ---- errors, settings, autostart --------------------------------------------------------------
+def test_error_messages_are_plain():
+    assert "rejected" in errors.describe(__import__("openai").AuthenticationError(
+        "x", response=_response(401), body=None))
+    assert "Something went wrong (KeyError)" in errors.describe(KeyError("x"))
+
+
+def _response(status):
+    import httpx2 as httpx  # the OpenAI SDK's HTTP layer
+    return httpx.Response(status, request=httpx.Request("POST", "http://x"))
+
+
+def test_settings_defaults_and_validation(isolated_home):
+    state = settings.get_state()
+    assert state["text_bar"] == "always" and state["provider"] == "ollama"
+    before = paths.config_file().read_text()
+    for bad in ({"text_bar": "sometimes"}, {"stt_model": "gigantic"}, {"tts_voice": "../x"},
+                {"tts_speed": 9}, {"max_tool_rounds": 99}, {"wake_words": " , "},
+                {"stt_model": "base.en", "stt_language": "auto"}, {"input_device": "No Such Mic"}):
+        ok, message = settings.save(bad)
+        assert not ok and message, bad
+    assert paths.config_file().read_text() == before  # refused saves change nothing
+
+
+def test_settings_round_trip_keeps_comments_and_awkward_prompt(isolated_home):
+    config.ensure_user_files()
+    comments = [l for l in paths.config_file().read_text().splitlines() if l.strip().startswith("#")]
+    prompt = 'You are "Jarvis".\nUse C:\\temp\\ and """quotes""".\n\tTabbed. café ✓'
+    ok, _ = settings.save({"system_prompt": prompt, "tts_speed": 1.2, "text_bar": "hotkey", "stt_model": "small",
+                           "stt_language": "auto", "wake_words": "Friday, Hey Jarvis"})
+    assert ok
+    cfg = config.read_config()
+    assert cfg["llm"]["system_prompt"] == prompt
+    assert cfg["voice"]["wake_words"] == ["friday", "hey jarvis"] and cfg["ui"]["text_bar"] == "hotkey"
+    assert all(c in paths.config_file().read_text() for c in comments)
+    ok, _ = settings.save({"system_prompt": settings.get_state()["default_system_prompt"]})
+    assert ok and "system_prompt" not in config.read_config()["llm"]  # default prompt isn't stored
+
+
+def test_api_key_is_saved_privately(isolated_home):
+    ok, message = settings.save({"provider": "groq", "model": "m", "api_key": "gsk_test"})
+    assert ok, message
+    assert "GROQ_API_KEY=gsk_test" in paths.env_file().read_text()
+    assert not settings.save({"provider": "openai", "model": "m"})[0]  # no key for openai yet
+
+
+def test_hotkey_validation_rejects_nonsense():
+    pytest.importorskip("pynput.keyboard", reason="needs a display on Linux")
+    assert settings.save({"stop_hotkey": "ctrl+banana"})[0] is False
+
+
+def test_autostart_entry_round_trip_on_linux(isolated_home):
+    if not sys.platform.startswith("linux"):
+        pytest.skip("uses the XDG autostart folder")
+    assert not autostart.is_enabled()
+    autostart.set_enabled(True)
+    assert autostart.is_enabled()
+    assert "Exec=" in (isolated_home / "xdg" / "autostart" / "friday.desktop").read_text()
+    autostart.set_enabled(False)
+    assert not autostart.is_enabled()
+
+
+def test_autostart_entries_for_other_platforms():
+    assert 'Exec="/opt/My App/friday" --x' in autostart.desktop_entry(["/opt/My App/friday", "--x"])
+    plist = plistlib.loads(autostart.launch_agent(["/Applications/Friday.app/Contents/MacOS/Friday"]))
+    assert plist["RunAtLoad"] is True
+    assert autostart.windows_command([r"C:\Program Files\Friday\Friday.exe"]) == '"C:\\Program Files\\Friday\\Friday.exe"'
+
+
+# ---- the HUD ------------------------------------------------------------------------------------
+def test_hud_and_settings_window_load_headless():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    pytest.importorskip("PySide6.QtQml")
+    from pathlib import Path
+
+    from PySide6.QtCore import QObject, QUrl
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+
+    from friday.core import events
+    from friday.overlay import bridge as bridge_module
+
+    QQuickStyle.setStyle("Basic")
+    app = QGuiApplication.instance() or QGuiApplication([])
+    bridge = bridge_module.Bridge()
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("bridge", bridge)
+    qml = Path(bridge_module.__file__).with_name("Hud.qml")
+    engine.load(QUrl.fromLocalFile(str(qml)))
+    assert engine.rootObjects(), "Hud.qml failed to load"
+    hud = engine.rootObjects()[0]
+    events.bus.publish("error", {"message": "boom"})
+    app.processEvents()
+    assert bridge.error == "boom"
+    assert hud.findChild(QObject, "settingsWindow") is not None
+    assert "name" not in bridge.settingsState() and bridge.settingsState()["provider"]

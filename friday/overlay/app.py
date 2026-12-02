@@ -8,7 +8,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QSurfaceFormat
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QGuiApplication
 
 from friday.overlay.bridge import Bridge
 
@@ -19,7 +19,7 @@ def run() -> int:
     QSurfaceFormat.setDefaultFormat(fmt)
 
     QQuickStyle.setStyle("Basic")  # consistent look; the native styles ignore our dark palette
-    app = QApplication(sys.argv)
+    app = QGuiApplication(sys.argv)
     bridge = Bridge()
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("bridge", bridge)

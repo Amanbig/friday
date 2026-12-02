@@ -140,6 +140,6 @@ class Bridge(QObject):
 
     @Slot()
     def quit(self) -> None:
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtGui import QGuiApplication
 
-        QApplication.quit()
+        QGuiApplication.quit()
