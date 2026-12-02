@@ -917,3 +917,14 @@ def test_licence_is_declared_and_shipped():
     assert '(str(ROOT / "LICENSE"), ".")' in (root / "packaging" / "friday.spec").read_text(encoding="utf-8")
     assert "license: GPL-3.0-or-later" in (root / "packaging" / "linux" / "nfpm.yaml").read_text(encoding="utf-8")
     assert "LicenseFile=" in (root / "packaging" / "windows" / "friday.iss").read_text(encoding="utf-8")
+
+
+def test_workflow_actions_use_tags_that_exist():
+    """GitHub stops a job at 'Set up job' when an action's tag doesn't exist. setup-uv has no major tags."""
+    import re
+    from pathlib import Path
+
+    workflows = (Path(__file__).resolve().parents[1] / ".github" / "workflows").glob("*.yml")
+    uses = {m for f in workflows for m in re.findall(r"uses: (\S+)", f.read_text(encoding="utf-8"))}
+    setup_uv = [u for u in uses if u.startswith("astral-sh/setup-uv")]
+    assert setup_uv and all(re.fullmatch(r"astral-sh/setup-uv@v\d+\.\d+\.\d+", u) for u in setup_uv)
