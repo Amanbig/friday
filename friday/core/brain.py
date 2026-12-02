@@ -141,15 +141,10 @@ class Brain:
             # With tool calls the content may be empty; send null then (strict APIs such as Gemini reject "").
             entry: dict[str, Any] = {"role": "assistant", "content": msg.content or (None if msg.tool_calls else "")}
             if msg.tool_calls:
-                entry["tool_calls"] = [
-                    {
-                        "id": tc.id,
-                        "type": "function",
-                        # A call without arguments may come back as "", which isn't valid JSON for the next request.
-                        "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"},
-                    }
-                    for tc in msg.tool_calls
-                ]
+                entry["tool_calls"] = [_replay_tool_call(tc) for tc in msg.tool_calls]
+            details = _extra(msg, "reasoning_details")  # OpenRouter: Gemini's reasoning state, must be sent back
+            if details:
+                entry["reasoning_details"] = details
             self.history.append(entry)
 
             if not msg.tool_calls:
@@ -170,7 +165,8 @@ class Brain:
     def _system_prompt(self) -> str:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
         address = self.config.address_as.strip() or "the user"
-        return prompt.replace("{address_as}", address) + "\n\n" + environment()
+        parts = [prompt.replace("{address_as}", address), self.config.personality, environment()]
+        return "\n\n".join(p for p in parts if p)
 
     def _ask_model(self, kwargs: dict):
         """Call the model. Rate limits are waited out (as long as the provider asks, or growing waits that cover
@@ -288,3 +284,30 @@ def _hinted_wait(headers: dict[str, str]) -> float | None:
         if seconds > 0:
             return max(1.0, min(seconds, RATE_LIMIT_MAX_WAIT_S))
     return None
+
+
+def _extra(obj, name: str):
+    """A field the OpenAI SDK doesn't define but kept from the reply (provider extensions)."""
+    value = getattr(obj, name, None)
+    if value is None:
+        extra = getattr(obj, "model_extra", None) or {}
+        value = extra.get(name)
+    return value
+
+
+def _replay_tool_call(tc) -> dict:
+    """A tool call as it must be sent back in the next request.
+
+    Gemini's thinking models attach a thought signature (extra_content.google.thought_signature) that has to be
+    echoed exactly, or the next request fails with 400 "Function call is missing a thought_signature".
+    """
+    call = {
+        "id": tc.id,
+        "type": "function",
+        # A call without arguments may come back as "", which isn't valid JSON for the next request.
+        "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"},
+    }
+    extra_content = _extra(tc, "extra_content")
+    if extra_content:
+        call["extra_content"] = extra_content
+    return call

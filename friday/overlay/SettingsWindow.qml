@@ -5,7 +5,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: root
     title: "Friday Settings"
-    width: 560
+    width: 620
     height: 680
     visible: false
     flags: Qt.Dialog | Qt.WindowStaysOnTopHint
@@ -41,6 +41,39 @@ ApplicationWindow {
     }
     function deviceValue(box) { return box.currentIndex <= 0 ? "" : box.model[box.currentIndex] }
 
+    property bool loadingPersonality: false
+
+    function keyIndex(items, key) {
+        for (var i = 0; i < items.length; i++) if (items[i].key === key) return i
+        return 0
+    }
+
+    function applyPreset(index) {
+        var p = info.personality_presets[index]
+        if (p.key !== "custom") {   // custom keeps whatever text is there, as a starting point
+            loadingPersonality = true
+            behaviourArea.text = p.description
+            loadingPersonality = false
+        }
+        humourBox.currentIndex = keyIndex(info.humour_levels, p.humour)
+        lengthBox.currentIndex = keyIndex(info.reply_lengths, p.length)
+        updateGreeting()
+    }
+
+    // Typing your own description switches the preset to Custom.
+    function behaviourEdited() {
+        if (loadingPersonality || !info.personality_presets) return
+        var p = info.personality_presets[presetBox.currentIndex]
+        if (p && p.key !== "custom" && behaviourArea.text !== p.description)
+            presetBox.currentIndex = keyIndex(info.personality_presets, "custom")
+    }
+
+    function updateGreeting() {
+        if (!info.personality_presets) return
+        var p = info.personality_presets[presetBox.currentIndex]
+        greetingPreview.text = "Greeting: \u201c" + bridge.previewGreeting(p ? p.key : "friday", addressField.text) + "\u201d"
+    }
+
     function indexOr0(list, value) { var i = list.indexOf(value); return i < 0 ? 0 : i }
 
     function reload() {
@@ -65,7 +98,17 @@ ApplicationWindow {
         engineBox.currentIndex = info.tts_engine === "kokoro" ? 1 : 0
         kokoroBox.model = info.kokoro_voices
         kokoroBox.currentIndex = indexOr0(info.kokoro_voices, info.kokoro_voice)
+        presetBox.model = info.personality_presets
+        presetBox.currentIndex = keyIndex(info.personality_presets, info.personality_preset)
+        loadingPersonality = true
+        behaviourArea.text = info.personality_description
+        loadingPersonality = false
+        humourBox.model = info.humour_levels
+        humourBox.currentIndex = keyIndex(info.humour_levels, info.personality_humour)
+        lengthBox.model = info.reply_lengths
+        lengthBox.currentIndex = keyIndex(info.reply_lengths, info.personality_length)
         addressField.text = info.address_as
+        updateGreeting()
         inBox.model = deviceModel(info.input_devices, info.input_device)
         inBox.currentIndex = info.input_device === "" ? 0 : inBox.model.indexOf(info.input_device)
         outBox.model = deviceModel(info.output_devices, info.output_device)
@@ -177,6 +220,7 @@ ApplicationWindow {
             TabButton { text: "Voice" }
             TabButton { text: "Listening" }
             TabButton { text: "Interface" }
+            TabButton { text: "Personality" }
             TabButton { text: "Prompt" }
         }
 
@@ -300,9 +344,6 @@ ApplicationWindow {
                 FieldLabel { text: "Speakers" }
                 ComboBox { id: outBox; objectName: "outBox"; Layout.fillWidth: true }
                 Hint { text: "Where Friday's voice plays. Applies from the next sentence." }
-                FieldLabel { text: "Address me as" }
-                Field { id: addressField; objectName: "addressField"; placeholderText: "sir, boss, your name... (empty = no name)" }
-                Hint { text: "Used in the greeting (\"Good morning, sir.\") and in how Friday talks to you." }
                 Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud"; Layout.topMargin: 8 }
                 Item { Layout.fillHeight: true }
             }
@@ -353,11 +394,75 @@ ApplicationWindow {
             }
             }
 
+            // ---- Personality (how Friday talks) ----
+            ScrollView {
+                id: tabScroll4
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll4.availableWidth
+                    spacing: 4
+                    FieldLabel { text: "Personality" }
+                    ComboBox {
+                        id: presetBox
+                        objectName: "presetBox"
+                        Layout.fillWidth: true
+                        textRole: "label"
+                        onActivated: root.applyPreset(currentIndex)
+                    }
+                    FieldLabel { text: "How Friday behaves (edit it freely; your own text makes it Custom)" }
+                    TextArea {
+                        id: behaviourArea
+                        objectName: "behaviourArea"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 110
+                        wrapMode: TextArea.Wrap
+                        color: "#d8ecff"
+                        selectionColor: "#1d4f91"
+                        font.pixelSize: 13
+                        background: Rectangle {
+                            radius: 6
+                            color: "#10223c"
+                            border.width: 1
+                            border.color: behaviourArea.activeFocus ? "#3a8dff" : "#2a4466"
+                        }
+                        onTextChanged: root.behaviourEdited()
+                    }
+                    FieldLabel { text: "Humour" }
+                    ComboBox { id: humourBox; objectName: "humourBox"; Layout.fillWidth: true; textRole: "label"; onActivated: root.updateGreeting() }
+                    FieldLabel { text: "Reply length" }
+                    ComboBox { id: lengthBox; objectName: "lengthBox"; Layout.fillWidth: true; textRole: "label" }
+                    FieldLabel { text: "Address me as" }
+                    Field {
+                        id: addressField
+                        objectName: "addressField"
+                        placeholderText: "sir, boss, your name... (empty = no name)"
+                        onTextChanged: root.updateGreeting()
+                    }
+                    Label {
+                        id: greetingPreview
+                        objectName: "greetingPreview"
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        wrapMode: Text.WordWrap
+                        color: "#8fd0ff"
+                        font.italic: true
+                        font.pixelSize: 13
+                    }
+                    Hint {
+                        text: "Personality changes how Friday talks, never what she does. Whatever you pick, she won't joke "
+                              + "about errors or risks, or when you seem stressed, and her yes/no questions stay plain. "
+                              + "How she operates (tools, safety) is in the Prompt tab."
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+            }
+
             // ---- Prompt ----
             ColumnLayout {
                 spacing: 6
-                FieldLabel { text: "System prompt" }
-                Hint { text: "Tells the language model who it is and how to behave. Keep the sentence about tools, or Friday may stop using them." }
+                FieldLabel { text: "System prompt: how Friday operates" }
+                Hint { text: "How Friday operates: using tools, the computer and safety. Her tone and humour are in the Personality tab. Keep the parts about tools, or she may stop using them." }
                 ScrollView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -440,6 +545,10 @@ ApplicationWindow {
                         tts_engine: engineBox.currentIndex === 1 ? "kokoro" : "piper",
                         kokoro_voice: kokoroBox.currentText,
                         address_as: addressField.text,
+                        personality_preset: info.personality_presets[presetBox.currentIndex].key,
+                        personality_description: behaviourArea.text,
+                        personality_humour: info.humour_levels[humourBox.currentIndex].key,
+                        personality_length: info.reply_lengths[lengthBox.currentIndex].key,
                         input_device: deviceValue(inBox),
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,

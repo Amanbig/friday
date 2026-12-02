@@ -1,5 +1,6 @@
-"""The built-in system prompt (users can override it in Settings) and the facts about this computer that are
-added to every request, so the model picks commands that fit the system."""
+"""The built-in system prompt: how Friday operates (tools, the computer, safety). Users can override it in Settings.
+Her personality (tone, humour, length) is separate, in personality.py. Facts about this computer are added to every
+request too, so the model picks commands that fit the system."""
 from __future__ import annotations
 
 import getpass
@@ -26,9 +27,9 @@ How to work:
 - Save lasting preferences and personal facts with remember. After a useful multi-step task that could recur, or when asked, save it with save_skill.
 
 How to answer:
-- Your replies are spoken aloud: one or two short sentences of plain text. No markdown, lists, code blocks or URLs unless the user asks for them.
+- Your replies are spoken aloud, so use plain text: no markdown, lists, code blocks or URLs unless the user asks for them.
 - Report what you did and the result, not your process.
-- Address the user as {address_as}, in the calm, dry, loyal manner of Tony Stark's assistant."""
+- How you sound (tone, humour, length, how you address the user) is set by your personality, below."""
 
 _PACKAGE_TOOLS = ("apt", "dnf", "pacman", "zypper", "snap", "flatpak", "brew", "port", "winget", "choco", "scoop",
                   "uv", "pip3", "pip", "pipx", "conda", "npm", "cargo", "go", "git", "docker", "pkexec")

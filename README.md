@@ -285,7 +285,20 @@ Kokoro does not laugh, sigh or act out emotions. Models that do (Orpheus, Dia, C
 
 **Change the wake words.** Settings > Voice. Add whatever the recognizer actually hears, for example `fry day`. Friday listens for any of them at the start of a sentence.
 
-**Change the system prompt.** Settings > Prompt. This is the text that tells the language model who it is. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them. Either way, Friday adds facts about your computer to every request (OS, shell, installed package managers, home folder and the time), so the model picks commands that fit your system.
+**Choose a personality.** Settings > Personality sets how Friday talks, separately from how she works.
+
+| Preset | Style | Humour | Greeting |
+|---|---|---|---|
+| FRIDAY (default) | Calm, quick, dry understatement, loyal | Now and then | "Good evening, sir. All systems online." |
+| JARVIS | Polite, unflappable British butler; deadpan teasing | Often | "...All systems online, and, I trust, so are you." |
+| Professional | Neutral and precise, no small talk | None | "Good evening, sir. Ready." |
+| Cheerful | Warm, upbeat, encouraging | Now and then | "Good evening, sir! Lovely to see you..." |
+| Sarcastic | Cheeky; roasts you a little, never cruelly | Often | "Oh, good evening, sir. Back again?..." |
+| Custom | Whatever you write | Your choice | As FRIDAY |
+
+Picking a preset fills in its description, which you can edit. Editing it makes the personality Custom. Humour (no jokes, now and then, often) and reply length (brief, normal, chatty) can be set on their own, and "Address me as" (sir, boss, your name) lives here too. Whatever you choose, Friday won't joke about errors, risks or lost data, or when you seem stressed or in a hurry. Her yes/no questions stay plain, and personality never changes what she does, only how she says it.
+
+**Change the system prompt.** Settings > Prompt. This is how Friday operates: using tools, working on the computer, and safety. Tone and humour are not here; they come from the personality, which is added after it. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them. Either way, Friday adds facts about your computer to every request (OS, shell, installed package managers, home folder and the time), so the model picks commands that fit your system.
 
 **Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`).
 
@@ -325,6 +338,9 @@ Paste the key again in Settings, under the right provider (a Mistral key won't w
 
 **"The language model returned an error (400): ..."**
 The text after the colon is the provider's own reason. The full reply is in `friday.log`.
+
+**Gemini: "Function call is missing a thought_signature".**
+Fixed. Gemini's thinking models attach a signature to each tool call that has to be sent back with the next request; Friday now does that (and keeps OpenRouter's `reasoning_details` for the same reason).
 
 **Web search finds nothing.**
 Search needs no key, but single engines sometimes refuse automated searches. Leave Settings > General > Web search engine on Auto, which tries several. If you pick one engine, Friday still falls back to Auto when it returns nothing.
@@ -465,7 +481,8 @@ friday/core/
   brain.py                  agent loop: LLM -> tools -> answer
   tools.py                  tool registry
   commands.py               "stop" and similar control phrases
-  prompt.py                 the built-in system prompt
+  prompt.py                 the built-in system prompt (how Friday operates)
+  personality.py            personality presets, humour, reply length, greetings
   voice_input.py            mic, wake word, speech-to-text
   voice_output.py           text-to-speech
   permissions.py            risk rules, spoken confirmations, audit log

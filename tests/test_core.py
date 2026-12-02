@@ -436,7 +436,7 @@ def test_prompt_describes_the_computer():
 
     env = environment()
     assert "OS:" in env and "home folder" in env and "Now:" in env
-    assert "Never say you lack the tools" in DEFAULT_SYSTEM_PROMPT and "{address_as}" in DEFAULT_SYSTEM_PROMPT
+    assert "Never say you lack the tools" in DEFAULT_SYSTEM_PROMPT and "personality" in DEFAULT_SYSTEM_PROMPT
 
 
 def test_calculate_is_exact_and_safe():
@@ -667,3 +667,108 @@ def test_web_search_falls_back_to_auto(monkeypatch, isolated_home):
     assert settings.save({"search_engine": "duckduckgo"})[0]
     assert web_search("anything").startswith("1. T") and tried == ["duckduckgo", "auto"]
     assert not settings.save({"search_engine": "altavista"})[0]
+
+
+# ---- personality ---------------------------------------------------------------------------------------
+def test_personality_presets_and_prompt_section():
+    from friday.core import personality
+
+    section = personality.section({"preset": "jarvis", "humour": "often", "length": "brief"}, "boss")
+    assert "JARVIS" in section and "Humour: often" in section and "one short sentence" in section
+    assert "Address the user as boss." in section and "never joke about errors" in section
+    assert "Humour: none" in personality.section({"preset": "professional", "humour": "none"}, "")
+    for key in personality.PRESETS:
+        assert personality.greeting({"preset": key}, "sir", 9).startswith(("Good morning, sir", "Oh, good morning, sir"))
+
+
+def test_personality_settings_round_trip(isolated_home):
+    from friday.core import personality
+
+    ok, _ = settings.save({"personality_preset": "jarvis",
+                           "personality_description": personality.PRESETS["jarvis"]["description"]})
+    assert ok and config.read_config()["personality"]["description"] == ""  # preset text isn't copied
+    ok, _ = settings.save({"personality_preset": "custom", "personality_description": "Talk like a pirate.",
+                           "personality_humour": "often", "personality_length": "chatty"})
+    assert ok and settings.get_state()["personality_description"] == "Talk like a pirate."
+    assert "Talk like a pirate." in config.load_llm_config().personality
+    for bad in ({"personality_preset": "evil"}, {"personality_humour": "always"}, {"personality_length": "epic"},
+                {"personality_preset": "custom", "personality_description": ""},
+                {"personality_description": "x" * 2000}):
+        assert not settings.save(bad)[0], bad
+
+
+def test_system_prompt_has_rules_then_personality_then_computer(isolated_home):
+    from friday.core.brain import Brain
+    from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
+    from friday.core.skills import SkillStore
+
+    assert "calm, dry, loyal manner" not in DEFAULT_SYSTEM_PROMPT  # tone lives in the personality now
+    settings.save({"personality_preset": "cheerful"})
+    mem = Memory(":memory:")
+    prompt = Brain(config.load_llm_config(), ToolRegistry(), client=object(), memory=mem,
+                   skills=SkillStore(mem))._system_prompt()
+    rules, persona, computer = prompt.index("What you can do:"), prompt.index("Your personality:"), prompt.index("The user's computer:")
+    assert rules < persona < computer and "warm, upbeat" in prompt
+
+
+def test_gemini_thought_signatures_are_sent_back(isolated_home):
+    """A fake Gemini: the reply's tool call carries a thought signature, and the next request is refused with
+    Gemini's real error unless the signature comes back with that call."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from openai import OpenAI
+
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    seen = []
+
+    class FakeGemini(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append(body)
+            calls = [m for m in body["messages"] if m.get("tool_calls")]
+            if not calls:  # first request: ask for the tool, with a signature
+                message = {"role": "assistant", "content": None, "tool_calls": [{
+                    "id": "call_1", "type": "function", "function": {"name": "ping", "arguments": "{}"},
+                    "extra_content": {"google": {"thought_signature": "sig-123"}}}]}
+                self._send(200, {"id": "1", "object": "chat.completion", "created": 0, "model": "gemini",
+                                 "choices": [{"index": 0, "finish_reason": "tool_calls", "message": message}]})
+            elif calls[0]["tool_calls"][0].get("extra_content", {}).get("google", {}).get("thought_signature") == "sig-123":
+                self._send(200, {"id": "2", "object": "chat.completion", "created": 0, "model": "gemini",
+                                 "choices": [{"index": 0, "finish_reason": "stop",
+                                              "message": {"role": "assistant", "content": "Pong."}}]})
+            else:
+                self._send(400, [{"error": {"code": 400, "status": "INVALID_ARGUMENT", "message":
+                                            "Function call is missing a thought_signature in functionCall parts."}}])
+
+        def _send(self, code, payload):
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(payload).encode())
+
+    server = HTTPServer(("127.0.0.1", 0), FakeGemini)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        reg = ToolRegistry()
+
+        @reg.register
+        def ping() -> str:
+            """Ping."""
+            return "pong"
+
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        client = OpenAI(base_url=url, api_key="k", max_retries=0)
+        mem = Memory(":memory:")
+        brain = Brain(LLMConfig("gemini", url, "gemini-2.5-flash", "k", 8), reg, client=client,
+                      memory=mem, skills=SkillStore(mem))
+        assert brain.respond("ping it") == "Pong."
+        assert len(seen) == 2
+    finally:
+        server.shutdown()

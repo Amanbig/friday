@@ -13,7 +13,7 @@ from pathlib import Path
 import tomlkit
 
 from friday import assets, autostart
-from friday.core import audio, config, paths, tts_engines
+from friday.core import audio, config, paths, personality, tts_engines
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -53,6 +53,7 @@ def get_state() -> dict:
         "max_tool_rounds": int(llm.get("max_tool_rounds", 8)),
         "stop_hotkey": config.stop_hotkey(data),
         "shell_confirm": data.get("control", {}).get("shell_confirm", "risky"),
+        **_personality_state(data),
         "search_engine": data.get("web", {}).get("search_engine", "auto"),
         "text_bar": ui["text_bar"],
         "text_bar_hotkey": ui["text_bar_hotkey"],
@@ -146,6 +147,22 @@ def list_models(provider: str, api_key: str = "", force: bool = False) -> dict:
     result = {"models": order(chat), "vision": order(vision)}
     _MODEL_CACHE[cache_key] = (time.monotonic(), result)
     return result
+
+
+def _personality_state(data: dict) -> dict:
+    mine = config.personality_settings(data)
+    return {
+        "personality_preset": mine["preset"] if mine["preset"] in personality.PRESETS else "friday",
+        "personality_description": personality.description(mine),
+        "personality_humour": mine["humour"] if mine["humour"] in personality.HUMOUR else "light",
+        "personality_length": mine["length"] if mine["length"] in personality.LENGTH else "normal",
+        "personality_presets": [
+            {"key": key, "label": p["label"], "description": p["description"], "humour": p["humour"], "length": p["length"]}
+            for key, p in personality.PRESETS.items()
+        ],
+        "humour_levels": [{"key": k, "label": v} for k, v in personality.HUMOUR_LABELS.items()],
+        "reply_lengths": [{"key": k, "label": v} for k, v in personality.LENGTH_LABELS.items()],
+    }
 
 
 def _validate_hotkey(combo: str) -> str | None:
@@ -252,6 +269,30 @@ def save(values: dict) -> tuple[bool, str]:
 
     from friday.core.permissions import SHELL_POLICIES
 
+    preset = str(values.get("personality_preset", current["personality_preset"])).strip()
+    if preset not in personality.PRESETS:
+        return False, f"Unknown personality '{preset}'."
+    if "personality_description" in values:
+        behaviour = str(values["personality_description"]).strip()
+    elif preset == current["personality_preset"]:
+        behaviour = str(config.personality_settings().get("description", "")).strip()  # keep the user's own text
+    else:
+        behaviour = ""  # a different preset: use its own description
+    if len(behaviour) > personality.MAX_DESCRIPTION:
+        return False, f"The personality description is too long (max {personality.MAX_DESCRIPTION} characters)."
+    if preset == "custom" and not behaviour and "personality_description" not in values:
+        behaviour = current["personality_description"]  # switching to custom starts from the current text
+    if preset == "custom" and not behaviour:
+        return False, "Describe the custom personality, or pick a preset."
+    humour = str(values.get("personality_humour", current["personality_humour"])).strip()
+    length = str(values.get("personality_length", current["personality_length"])).strip()
+    if humour not in personality.HUMOUR:
+        return False, f"Humour must be one of: {', '.join(personality.HUMOUR)}."
+    if length not in personality.LENGTH:
+        return False, f"Reply length must be one of: {', '.join(personality.LENGTH)}."
+    if behaviour == personality.PRESETS[preset]["description"]:
+        behaviour = ""  # store nothing, so improvements to the preset's text still reach the user
+
     from friday.tools.everyday import SEARCH_ENGINES
 
     search_engine = str(values.get("search_engine", current["search_engine"])).strip()
@@ -325,6 +366,9 @@ def save(values: dict) -> tuple[bool, str]:
     _table(doc, "control")["stop_hotkey"] = stop_hotkey
     doc["control"]["shell_confirm"] = shell_confirm
     _table(doc, "web")["search_engine"] = search_engine
+    mine = _table(doc, "personality")
+    mine["preset"], mine["humour"], mine["length"] = preset, humour, length
+    mine["description"] = tomlkit.string(behaviour, multiline=True) if "\n" in behaviour else behaviour
     ui = _table(doc, "ui")
     ui["text_bar"], ui["text_bar_hotkey"] = text_bar, bar_hotkey
     voice = _table(doc, "voice")

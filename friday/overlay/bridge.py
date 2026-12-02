@@ -159,6 +159,12 @@ class Bridge(QObject):
 
         threading.Thread(target=work, daemon=True, name="list-models").start()
 
+    @Slot(str, str, result=str)
+    def previewGreeting(self, preset: str, address_as: str) -> str:
+        from friday.core import personality
+
+        return personality.greeting({"preset": preset}, address_as)
+
     @Slot()
     def openConfigFolder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.config_dir())))

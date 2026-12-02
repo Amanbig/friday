@@ -19,6 +19,13 @@ shell_confirm = "risky"
 # duckduckgo | brave | startpage | yahoo | mojeek | wikipedia. If it returns nothing, Friday falls back to auto.
 search_engine = "auto"
 
+[personality]
+# How Friday talks (the system prompt in Settings > Prompt is how she operates).
+preset = "friday"       # friday | jarvis | professional | cheerful | sarcastic | custom
+description = ""        # your own description; empty = the preset's
+humour = "light"        # none | light | often
+length = "normal"       # brief | normal | chatty
+
 [ui]
 text_bar = "always"                     # always | hotkey | hidden
 text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "hotkey"

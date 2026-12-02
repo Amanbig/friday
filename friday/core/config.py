@@ -7,7 +7,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from friday.core import paths
+from friday.core import paths, personality
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = PACKAGE_DIR / "default_config.toml"
@@ -24,6 +24,7 @@ class LLMConfig:
     vision_model: str = ""
     system_prompt: str = ""  # empty = use the built-in prompt
     address_as: str = "sir"
+    personality: str = ""  # the personality part of the system prompt (personality.section)
 
 
 def ensure_user_files() -> None:
@@ -111,6 +112,7 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         max_tool_rounds=int(llm.get("max_tool_rounds", 8)),
         system_prompt=str(llm.get("system_prompt", "")).strip(),
         address_as=str(voice_settings(data)["address_as"]),
+        personality=personality.section(personality_settings(data), str(voice_settings(data)["address_as"])),
         vision_model=os.environ.get("FRIDAY_VISION_MODEL", p.get("vision_model", "")),
     )
 
@@ -142,6 +144,11 @@ def voice_settings(data: dict | None = None) -> dict:
 def ui_settings(data: dict | None = None) -> dict:
     data = data if data is not None else read_config()
     return {**UI_DEFAULTS, **dict(data.get("ui", {}))}
+
+
+def personality_settings(data: dict | None = None) -> dict:
+    data = data if data is not None else read_config()
+    return {**personality.DEFAULTS, **dict(data.get("personality", {}))}
 
 
 def stop_hotkey(data: dict | None = None) -> str:
