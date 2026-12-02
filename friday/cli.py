@@ -6,6 +6,7 @@ Default: overlay + voice (wake word "Friday").
   --mute         don't speak replies aloud
   --demo         HUD only, with fake states and audio levels
   --paths        print where config and data are stored
+  --selftest     check that every component works in this install
   --install-autostart / --remove-autostart   start Friday at login
 """
 from __future__ import annotations
@@ -67,6 +68,11 @@ def main() -> int:
         sandbox_runner.main(sys.argv[2:])
         return 0
 
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":  # checks this install; used by CI on packaged builds
+        from friday import selftest
+
+        return selftest.run()
+
     parser = argparse.ArgumentParser(description="Friday voice assistant")
     parser.add_argument("--version", action="version", version=f"Friday {_version()}")
     parser.add_argument("--text", action="store_true")
@@ -88,7 +94,8 @@ def main() -> int:
     if args.paths:
         from friday.core import paths
 
-        print(f"config: {paths.config_file()}\nkeys:   {paths.env_file()}\ndata:   {paths.data_dir()}")
+        print(f"config: {paths.config_file()}\nkeys:   {paths.env_file()}\ndata:   {paths.data_dir()}\n"
+              f"tools:  {paths.tools_dir()}  (tools Friday wrote; its own git repo)\nlogs:   {paths.logs_dir()}")
         return 0
 
     errors.install_hooks()

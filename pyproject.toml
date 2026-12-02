@@ -47,6 +47,7 @@ override-dependencies = ["evdev; sys_platform == 'never'"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
+build = ["pyinstaller>=6.10"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

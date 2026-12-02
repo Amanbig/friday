@@ -97,17 +97,24 @@ def _summary(code: str, name: str) -> str:
 
 def _run_sandbox(path: Path, name: str, mode: str, args: dict | None = None, timeout: int = CALL_TIMEOUT) -> dict:
     with tempfile.TemporaryDirectory(prefix="friday_sbx_") as scratch:
+        frozen = getattr(sys, "frozen", False)
+        result_file = Path(scratch) / "result.json"
+        if frozen:
+            # Packaged build: re-run this executable in sandbox mode, passing data through files
+            # (a windowed app on Windows may have no usable stdin/stdout).
+            args_file = Path(scratch) / "args.json"
+            args_file.write_text(json.dumps(args or {}))
+            cmd = [sys.executable, "--sandbox-run", str(path), name, mode, str(args_file), str(result_file)]
+            stdin_data = None
+        else:
+            cmd = [sys.executable, "-I", str(RUNNER), str(path), name, mode]
+            stdin_data = json.dumps(args or {})
         try:
-            if getattr(sys, "frozen", False):  # packaged build: re-run this executable in sandbox mode
-                cmd = [sys.executable, "--sandbox-run", str(path), name, mode]
-            else:
-                cmd = [sys.executable, "-I", str(RUNNER), str(path), name, mode]
-            proc = subprocess.run(
-                cmd,
-                input=json.dumps(args or {}), capture_output=True, text=True, timeout=timeout, cwd=scratch,
-            )
+            proc = subprocess.run(cmd, input=stdin_data, capture_output=True, text=True, timeout=timeout, cwd=scratch)
         except subprocess.TimeoutExpired:
             return {"ok": False, "error": f"Timed out after {timeout}s."}
+        if frozen and result_file.exists():
+            return json.loads(result_file.read_text())
     lines = [ln for ln in proc.stdout.strip().splitlines() if ln.strip()]
     try:
         return json.loads(lines[-1])

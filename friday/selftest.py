@@ -1,0 +1,144 @@
+"""`friday --selftest`: checks that every component works in this install (used by CI on packaged builds).
+
+Needs no microphone, speakers, display or network. Set FRIDAY_SELFTEST_OUT to also write the report
+to a file (windowed Windows apps have no console to print to).
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+
+def run() -> int:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    os.environ.setdefault("QT_QUICK_BACKEND", "software")
+    lines: list[str] = []
+    failures = 0
+
+    def check(name: str, fn, required: bool = True) -> None:
+        nonlocal failures
+        try:
+            detail = fn()
+            lines.append(f"PASS  {name}" + (f"  ({detail})" if detail else ""))
+        except Exception as exc:
+            status = "FAIL" if required else "WARN"
+            if required:
+                failures += 1
+            lines.append(f"{status}  {name}  ({type(exc).__name__}: {exc})")
+
+    def version():
+        from friday.cli import _version
+
+        return _version()
+
+    def tools():
+        import friday.tools  # noqa: F401
+        from friday.core.tools import registry
+
+        count = len(registry.names())
+        assert count >= 20, f"only {count} tools registered"
+        return f"{count} tools"
+
+    def config():
+        from friday.core import config as cfg
+
+        cfg.ensure_user_files()
+        return cfg.read_config()["llm"]["provider"]
+
+    def portaudio():
+        import sounddevice
+
+        return f"{len(sounddevice.query_hostapis())} audio backends"
+
+    def whisper():
+        import faster_whisper
+
+        assets = Path(faster_whisper.__file__).parent / "assets"
+        assert list(assets.glob("*.onnx")), "voice-activity model missing from the bundle"
+        return "engine + assets present"
+
+    def piper():
+        import piper
+
+        data = Path(piper.__file__).parent / "espeak-ng-data"
+        assert data.is_dir(), "espeak-ng-data missing from the bundle"
+        from piper import PiperVoice, SynthesisConfig  # noqa: F401
+
+        return "engine + espeak data present"
+
+    def onnx():
+        import onnxruntime
+
+        return ",".join(onnxruntime.get_available_providers())
+
+    def ctranslate():
+        import ctranslate2
+
+        return ",".join(sorted(ctranslate2.get_supported_compute_types("cpu")))
+
+    def hud():
+        from PySide6.QtCore import QObject, QUrl
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtQml import QQmlApplicationEngine
+        from PySide6.QtQuickControls2 import QQuickStyle
+
+        from friday.overlay import bridge as bridge_module
+
+        QQuickStyle.setStyle("Basic")
+        app = QGuiApplication.instance() or QGuiApplication([])
+        bridge = bridge_module.Bridge()
+        engine = QQmlApplicationEngine()
+        engine.rootContext().setContextProperty("bridge", bridge)
+        engine.load(QUrl.fromLocalFile(str(Path(bridge_module.__file__).with_name("Hud.qml"))))
+        assert engine.rootObjects(), "Hud.qml failed to load (missing Qt QML modules?)"
+        app.processEvents()
+        assert engine.rootObjects()[0].findChild(QObject, "settingsWindow") is not None
+        assert bridge.settingsState()["provider"]
+        return "HUD and Settings load"
+
+    def sandbox():
+        from friday.tools import selfext
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = Path(tmp) / "t.py"
+            tool.write_text('def triple(n: int) -> str:\n    """Triple."""\n    return str(n * 3)\n')
+            result = selfext._run_sandbox(tool, "triple", "call", {"n": 4}, timeout=60)
+        assert result == {"ok": True, "result": "12"}, result
+        return "generated tools run in isolation"
+
+    def hotkeys():
+        from pynput import keyboard  # needs a display on Linux
+
+        keyboard.HotKey.parse("<ctrl>+<shift>+<f12>")
+        return "pynput ready"
+
+    def screen():
+        import mss  # noqa: F401
+        from PIL import Image  # noqa: F401
+
+        return "capture libraries present"
+
+    check("version", version)
+    check("config files", config)
+    check("tools", tools)
+    check("audio library (PortAudio)", portaudio)
+    check("speech recognition (faster-whisper)", whisper)
+    check("speech output (Piper)", piper)
+    check("ONNX runtime", onnx)
+    check("CTranslate2", ctranslate)
+    check("HUD (Qt Quick)", hud)
+    check("tool sandbox", sandbox)
+    check("global hotkeys", hotkeys, required=False)   # unavailable on a headless Linux machine
+    check("screen capture libraries", screen)
+
+    report = "\n".join(lines) + f"\n{'OK' if not failures else f'{failures} FAILED'}\n"
+    print(report, flush=True)
+    if os.environ.get("FRIDAY_SELFTEST_OUT"):
+        Path(os.environ["FRIDAY_SELFTEST_OUT"]).write_text(report)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())

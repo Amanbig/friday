@@ -49,6 +49,17 @@ def ensure_voice(voice_id: str = DEFAULT_VOICE) -> None:
             part.unlink(missing_ok=True)
 
 
+def whisper_cached(model: str) -> bool:
+    """True if this speech model is already on disk (so loading it won't download anything)."""
+    try:
+        from faster_whisper.utils import download_model
+
+        download_model(model, local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
 def ensure_whisper(model: str = "base.en") -> None:
     from faster_whisper import WhisperModel
 

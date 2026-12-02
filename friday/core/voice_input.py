@@ -84,6 +84,10 @@ class VoiceInput:
         from faster_whisper import WhisperModel
 
         if self._model is None:
+            from friday import assets
+
+            if not assets.whisper_cached(self.model_size):
+                events.bus.publish("transcript", "Downloading the speech model (first run only)...")
             self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
         return self._model
 
