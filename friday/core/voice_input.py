@@ -14,7 +14,7 @@ from typing import Callable
 import numpy as np
 import sounddevice as sd
 
-from friday.core import errors, events
+from friday.core import audio as audio_devices, errors, events
 from friday.core.commands import is_stop
 from friday.core.permissions import confirmation
 
@@ -57,7 +57,7 @@ class VoiceInput:
         self,
         on_command: Callable[[str], None],
         model_size: str = "base.en",
-        device: int | str | None = None,
+        device: str = "",  # device name from Settings; empty = system default
         language: str = "en",
     ) -> None:
         self.on_command = on_command
@@ -66,6 +66,7 @@ class VoiceInput:
         self.device = device
         self._audio: "queue.Queue[np.ndarray]" = queue.Queue()
         self._stop = threading.Event()
+        self._restart = threading.Event()  # set to reopen the mic (e.g. after changing the device)
         self._thread: threading.Thread | None = None
         self._model = None
 
@@ -89,8 +90,11 @@ class VoiceInput:
     def _callback(self, indata, frames, time_info, status) -> None:
         self._audio.put(indata[:, 0].copy())
 
-    def reconfigure(self, model_size: str, language: str) -> None:
-        """Switch speech model or language. The new model loads on the next utterance."""
+    def reconfigure(self, model_size: str, language: str, device: str | None = None) -> None:
+        """Switch speech model, language or microphone. A new model loads on the next utterance."""
+        if device is not None and device != self.device:
+            self.device = device
+            self._restart.set()
         if model_size != self.model_size:
             self.model_size = model_size
             self._model = None
@@ -114,18 +118,26 @@ class VoiceInput:
         return max(0.01, float(np.percentile(levels, 90)) * 3)
 
     def _run(self) -> None:
+        """Run listening sessions until stopped. A session ends early when the mic changes."""
+        while not self._stop.is_set():
+            self._restart.clear()
+            self._session()
+
+    def _session(self) -> None:
         events.bus.publish("transcript", "Loading speech model...")
         self._load_model()
+        while not self._audio.empty():  # drop audio from a previous device
+            self._audio.get_nowait()
         with sd.InputStream(
             samplerate=SAMPLE_RATE, channels=1, dtype="float32",
-            blocksize=BLOCK, device=self.device, callback=self._callback,
+            blocksize=BLOCK, device=audio_devices.resolve(self.device, "input"), callback=self._callback,
         ):
             threshold = self._calibrate()
             events.bus.publish("transcript", 'Say "Friday" to wake me.')
             events.bus.publish("state", events.IDLE)
             awaiting_command_until = 0.0
 
-            while not self._stop.is_set():
+            while not self._stop.is_set() and not self._restart.is_set():
                 utterance = self._record_utterance(threshold)
                 if utterance is None:
                     continue
@@ -166,7 +178,7 @@ class VoiceInput:
         speaking = False
         silence = 0.0
         started = 0.0
-        while not self._stop.is_set():
+        while not self._stop.is_set() and not self._restart.is_set():
             try:
                 block = self._audio.get(timeout=0.2)
             except queue.Empty:

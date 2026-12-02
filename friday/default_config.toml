@@ -21,6 +21,9 @@ stt_language = "en"            # en | auto (auto needs a model without ".en")
 tts_voice = "en_GB-alan-medium"   # any Piper voice id; downloaded on first use
 wake_words = ["friday", "fry day", "fri day"]
 speak_replies = true
+tts_speed = 1.0                 # 0.6 (slow) .. 1.6 (fast)
+input_device = ""               # microphone; empty = system default (pick one in Settings)
+output_device = ""              # speakers; empty = system default
 
 [providers.ollama]    # local, no key needed: `ollama pull qwen2.5:3b`
 base_url = "http://localhost:11434/v1"

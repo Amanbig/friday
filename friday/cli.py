@@ -6,6 +6,7 @@ Default: overlay + voice (wake word "Friday").
   --mute         don't speak replies aloud
   --demo         HUD only, with fake states and audio levels
   --paths        print where config and data are stored
+  --install-autostart / --remove-autostart   start Friday at login
 """
 from __future__ import annotations
 
@@ -45,14 +46,44 @@ def stdin_loop(assistant) -> None:
             assistant.handle(line)
 
 
+def _version() -> str:
+    try:
+        from friday._version import version
+
+        return version
+    except ImportError:
+        try:
+            from importlib.metadata import version
+
+            return version("friday")
+        except Exception:
+            return "unknown"
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--sandbox-run":  # internal: used by packaged builds
+        from friday.tools import sandbox_runner
+
+        sandbox_runner.main(sys.argv[2:])
+        return 0
+
     parser = argparse.ArgumentParser(description="Friday voice assistant")
+    parser.add_argument("--version", action="version", version=f"Friday {_version()}")
     parser.add_argument("--text", action="store_true")
     parser.add_argument("--no-overlay", action="store_true")
     parser.add_argument("--mute", action="store_true")
     parser.add_argument("--demo", action="store_true")
     parser.add_argument("--paths", action="store_true", help="print where config and data are stored")
+    parser.add_argument("--install-autostart", action="store_true", help="start Friday when you log in")
+    parser.add_argument("--remove-autostart", action="store_true", help="stop starting Friday at login")
     args = parser.parse_args()
+
+    if args.install_autostart or args.remove_autostart:
+        from friday import autostart
+
+        autostart.set_enabled(args.install_autostart)
+        print("Friday will start at login." if args.install_autostart else "Autostart removed.")
+        return 0
 
     if args.paths:
         from friday.core import paths

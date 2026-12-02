@@ -31,7 +31,8 @@ class Assistant:
         else:
             from friday.core.voice_output import VoiceOutput
 
-            self.tts = VoiceOutput(assets.voice_path(voice["tts_voice"]))
+            self.tts = VoiceOutput(
+                assets.voice_path(voice["tts_voice"]), device=voice["output_device"], speed=float(voice["tts_speed"]))
             self._voice_id = voice["tts_voice"]
             confirmation.set_speaker(self.tts.say)
 
@@ -40,7 +41,8 @@ class Assistant:
 
             voice_input.set_wake_words(voice["wake_words"])
             self.voice_input = voice_input.VoiceInput(
-                on_command=self._on_voice_command, model_size=voice["stt_model"], language=voice["stt_language"])
+                on_command=self._on_voice_command, model_size=voice["stt_model"], language=voice["stt_language"],
+                device=voice["input_device"])
             self.voice_input.start()
 
         self._speak_replies = bool(voice["speak_replies"])
@@ -79,7 +81,9 @@ class Assistant:
         self._speak_replies = bool(voice["speak_replies"])
         voice_input.set_wake_words(voice["wake_words"])
         if self.voice_input:
-            self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"])
+            self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"], voice["input_device"])
+        if self.tts:
+            self.tts.configure(voice["output_device"], float(voice["tts_speed"]))
         wanted = voice["tts_voice"]
         if self.tts and wanted != self._voice_id:
             try:

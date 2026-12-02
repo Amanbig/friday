@@ -5,10 +5,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
+import webbrowser
 from pathlib import Path
 
 import psutil
+from send2trash import send2trash
 
 from friday.core.permissions import authorize, classify_command
 from friday.core.tools import tool
@@ -33,7 +36,7 @@ def get_time() -> str:
 @tool
 def system_info() -> str:
     """Get CPU load, memory, disk usage and battery status."""
-    mem, disk = psutil.virtual_memory(), shutil.disk_usage("/")
+    mem, disk = psutil.virtual_memory(), shutil.disk_usage(Path.home().anchor or "/")
     parts = [
         f"CPU {psutil.cpu_percent(interval=0.3)}%",
         f"RAM {mem.percent}% of {mem.total // 2**30} GB",
@@ -70,6 +73,15 @@ def open_app(name: str) -> str:
     """Launch a desktop application by name, e.g. 'firefox', 'terminal', 'calculator'."""
     if not re.fullmatch(r"[\w.+ -]{1,60}", name):
         return "Invalid application name."
+    try:
+        if sys.platform == "win32":
+            os.startfile(name)  # resolves App Paths entries and anything on PATH
+            return f"Launched {name}."
+        if sys.platform == "darwin":
+            result = subprocess.run(["open", "-a", name], capture_output=True, text=True)
+            return f"Launched {name}." if result.returncode == 0 else f"Could not find an application called {name}."
+    except OSError:
+        return f"Could not launch {name}."
     exe = shutil.which(name.lower().replace(" ", "-")) or shutil.which(name.split()[0].lower())
     if exe:
         cmd = [exe]
@@ -89,8 +101,7 @@ def open_url(url: str) -> str:
     """Open a web address in the default browser."""
     if not re.match(r"https?://", url):
         url = "https://" + url
-    subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    return f"Opened {url}."
+    return f"Opened {url}." if webbrowser.open(url) else f"Could not open {url}."
 
 
 @tool
@@ -138,15 +149,32 @@ def trash_path(path: str) -> str:
         return "Refused."
     if not authorize(f"move {p.name} to the trash"):
         return "The user declined."
-    result = subprocess.run(["gio", "trash", str(p)], capture_output=True, text=True)
-    return f"Moved {p} to the trash." if result.returncode == 0 else f"Failed: {result.stderr.strip()}"
+    try:
+        send2trash(str(p))
+    except Exception as exc:  # no trash on this system, permission denied...
+        return f"Failed: {exc}"
+    return f"Moved {p} to the trash."
 
 
 @tool
 def set_volume(percent: int) -> str:
     """Set the system output volume from 0 to 100."""
     percent = max(0, min(100, int(percent)))
-    result = subprocess.run(
-        ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{percent}%"], capture_output=True, text=True
-    )
+    try:
+        if sys.platform == "win32":
+            from pycaw.pycaw import AudioUtilities
+
+            AudioUtilities.GetSpeakers().EndpointVolume.SetMasterVolumeLevelScalar(percent / 100, None)
+            return f"Volume set to {percent}%."
+        if sys.platform == "darwin":
+            cmd = ["osascript", "-e", f"set volume output volume {percent}"]
+        elif shutil.which("pactl"):
+            cmd = ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{percent}%"]
+        elif shutil.which("amixer"):
+            cmd = ["amixer", "-q", "sset", "Master", f"{percent}%"]
+        else:
+            return "I can't change the volume: neither pactl nor amixer is installed."
+        result = subprocess.run(cmd, capture_output=True, text=True)
+    except Exception as exc:
+        return f"Failed: {exc}"
     return f"Volume set to {percent}%." if result.returncode == 0 else f"Failed: {result.stderr.strip()}"

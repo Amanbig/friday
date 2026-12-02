@@ -12,8 +12,8 @@ from pathlib import Path
 
 import tomlkit
 
-from friday import assets
-from friday.core import config, paths
+from friday import assets, autostart
+from friday.core import audio, config, paths
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -58,6 +58,12 @@ def get_state() -> dict:
         "tts_voice": voice["tts_voice"],
         "wake_words": list(voice["wake_words"]),
         "speak_replies": bool(voice["speak_replies"]),
+        "tts_speed": float(voice["tts_speed"]),
+        "input_device": voice["input_device"],
+        "output_device": voice["output_device"],
+        "input_devices": audio.list_devices("input"),
+        "output_devices": audio.list_devices("output"),
+        "autostart": autostart.is_enabled(),
         "stt_models": STT_MODELS,
         "stt_languages": STT_LANGUAGES,
         "text_bar_modes": list(config.TEXT_BAR_MODES),
@@ -198,6 +204,21 @@ def save(values: dict) -> tuple[bool, str]:
         return False, wake_words
     speak = values.get("speak_replies", current["speak_replies"])
     speak = speak if isinstance(speak, bool) else str(speak).lower() in ("true", "1", "yes")
+    try:
+        speed = round(float(values.get("tts_speed", current["tts_speed"])), 2)
+    except (TypeError, ValueError):
+        return False, "Speech speed must be a number."
+    if not 0.6 <= speed <= 1.6:
+        return False, "Speech speed must be between 0.6 and 1.6."
+    devices = {}
+    for kind in ("input", "output"):
+        name = str(values.get(f"{kind}_device", current[f"{kind}_device"])).strip()
+        # A saved device that is currently unplugged stays valid, so unplugging a USB mic never blocks saving.
+        if name and name not in current[f"{kind}_devices"] and name != current[f"{kind}_device"]:
+            return False, f"I can't find the {'microphone' if kind == 'input' else 'speaker'} '{name}'."
+        devices[kind] = name
+    want_autostart = values.get("autostart", current["autostart"])
+    want_autostart = want_autostart if isinstance(want_autostart, bool) else str(want_autostart).lower() in ("true", "1", "yes")
 
     # ---- everything valid: write ----
     doc["llm"]["provider"] = provider
@@ -214,11 +235,18 @@ def save(values: dict) -> tuple[bool, str]:
     voice = _table(doc, "voice")
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak
+    voice["tts_speed"] = speed
+    voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:
         _set_env_var(key_env, api_key)
 
     notes = []
+    if want_autostart != current["autostart"]:
+        try:
+            autostart.set_enabled(want_autostart)
+        except OSError as exc:
+            notes.append(f"I couldn't change the start-at-login setting: {exc}.")
     if stt_model != current["stt_model"]:
         notes.append("The new speech model loads the next time you speak (it downloads on first use).")
     if tts_voice != current["tts_voice"] and tts_voice not in current["installed_voices"]:

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
-from friday.core import errors, events, paths
+from friday.core import audio as audio_devices, errors, events, paths
 
 DEFAULT_MODEL = paths.models_dir() / "piper" / "en_GB-alan-medium.onnx"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
@@ -18,15 +18,21 @@ _TAIL_S = 0.4  # keep the mic muted briefly after playback to skip echo
 
 
 class VoiceOutput:
-    def __init__(self, model_path: Path | str = DEFAULT_MODEL, device: int | str | None = None) -> None:
+    def __init__(self, model_path: Path | str = DEFAULT_MODEL, device: str = "", speed: float = 1.0) -> None:
         self.model_path = str(model_path)
-        self.device = device
+        self.device = device  # device name from Settings; empty = system default
+        self.speed = speed
         self._voice = None
         self._queue: "queue.Queue[str | None]" = queue.Queue()
         self._interrupt = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="voice-output")
         self._thread.start()
         events.bus.subscribe("stop", lambda _=None: self.stop())
+
+    def configure(self, device: str, speed: float) -> None:
+        """Change speaker and speech speed. Takes effect from the next sentence."""
+        self.device = device
+        self.speed = speed
 
     def set_voice(self, model_path: Path | str) -> None:
         """Use a different voice from the next sentence on."""
@@ -53,7 +59,11 @@ class VoiceOutput:
 
         if self._voice is None:
             if not Path(self.model_path).exists():
-                raise FileNotFoundError(f"Voice model missing at {self.model_path}. Run ./setup.sh")
+                # First run (or a packaged install): fetch the voice instead of failing.
+                from friday import assets
+
+                events.bus.publish("transcript", "Downloading my voice (first run only)...")
+                assets.ensure_voice(Path(self.model_path).stem)
             self._voice = PiperVoice.load(self.model_path)
         return self._voice
 
@@ -78,14 +88,17 @@ class VoiceOutput:
                     events.bus.publish("state", events.IDLE)
 
     def _speak(self, text: str) -> None:
+        from piper import SynthesisConfig
+
         voice = self._load()
         with sd.OutputStream(
-            samplerate=voice.config.sample_rate, channels=1, dtype="int16", device=self.device
+            samplerate=voice.config.sample_rate, channels=1, dtype="int16",
+            device=audio_devices.resolve(self.device, "output"),
         ) as out:
             for sentence in _SENTENCE_RE.split(text):
                 if not sentence.strip():
                     continue
-                for chunk in voice.synthesize(sentence):
+                for chunk in voice.synthesize(sentence, syn_config=SynthesisConfig(length_scale=1.0 / self.speed)):
                     audio = chunk.audio_int16_array
                     for i in range(0, len(audio), 1024):
                         if self._interrupt.is_set():

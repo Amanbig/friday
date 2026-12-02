@@ -1,7 +1,10 @@
-"""Where Friday keeps its files, following the XDG layout used by most CLI tools.
+"""Where Friday keeps its files, using each OS's normal location (via platformdirs).
 
-  ~/.config/friday/   config.toml (settings), .env (API keys)
-  ~/.local/share/friday/
+Linux:   ~/.config/friday and ~/.local/share/friday (XDG)
+macOS:   ~/Library/Application Support/friday
+Windows: %LOCALAPPDATA%\\friday
+
+Inside the config folder: config.toml (settings), .env (API keys). Inside the data folder:
       memory/friday.db   facts, rated requests, skills
       logs/              audit.jsonl, friday.log
       tools/             tools Friday wrote (its own private git repo)
@@ -14,20 +17,21 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import platformdirs
 
-def _base(env_override: str, xdg_var: str, fallback: str) -> Path:
+
+def _base(env_override: str, per_os_dir) -> Path:
     if os.environ.get(env_override):
         return Path(os.environ[env_override]).expanduser()
-    root = os.environ.get(xdg_var) or str(Path.home() / fallback)
-    return Path(root) / "friday"
+    return Path(per_os_dir("friday", appauthor=False))
 
 
 def config_dir() -> Path:
-    return _base("FRIDAY_CONFIG_DIR", "XDG_CONFIG_HOME", ".config")
+    return _base("FRIDAY_CONFIG_DIR", platformdirs.user_config_dir)
 
 
 def data_dir() -> Path:
-    return _base("FRIDAY_DATA_DIR", "XDG_DATA_HOME", ".local/share")
+    return _base("FRIDAY_DATA_DIR", platformdirs.user_data_dir)
 
 
 def config_file() -> Path:

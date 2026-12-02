@@ -92,6 +92,9 @@ VOICE_DEFAULTS = {
     "tts_voice": "en_GB-alan-medium",
     "wake_words": ["friday", "fry day", "fri day"],
     "speak_replies": True,
+    "tts_speed": 1.0,            # 1.0 = normal
+    "input_device": "",          # microphone name; empty = system default
+    "output_device": "",         # speaker name; empty = system default
 }
 UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>"}
 

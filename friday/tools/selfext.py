@@ -98,8 +98,12 @@ def _summary(code: str, name: str) -> str:
 def _run_sandbox(path: Path, name: str, mode: str, args: dict | None = None, timeout: int = CALL_TIMEOUT) -> dict:
     with tempfile.TemporaryDirectory(prefix="friday_sbx_") as scratch:
         try:
+            if getattr(sys, "frozen", False):  # packaged build: re-run this executable in sandbox mode
+                cmd = [sys.executable, "--sandbox-run", str(path), name, mode]
+            else:
+                cmd = [sys.executable, "-I", str(RUNNER), str(path), name, mode]
             proc = subprocess.run(
-                [sys.executable, "-I", str(RUNNER), str(path), name, mode],
+                cmd,
                 input=json.dumps(args or {}), capture_output=True, text=True, timeout=timeout, cwd=scratch,
             )
         except subprocess.TimeoutExpired:

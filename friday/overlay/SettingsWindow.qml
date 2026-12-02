@@ -5,8 +5,8 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: root
     title: "Friday Settings"
-    width: 540
-    height: 660
+    width: 560
+    height: 680
     visible: false
     flags: Qt.Dialog | Qt.WindowStaysOnTopHint
     color: "#0b1a2e"
@@ -32,6 +32,14 @@ ApplicationWindow {
         requestActivate()
     }
 
+    // "System default" first, then the devices. A saved device that is unplugged stays selectable.
+    function deviceModel(names, saved) {
+        var list = ["System default"].concat(names)
+        if (saved !== "" && list.indexOf(saved) < 0) list.push(saved)
+        return list
+    }
+    function deviceValue(box) { return box.currentIndex <= 0 ? "" : box.model[box.currentIndex] }
+
     function indexOr0(list, value) { var i = list.indexOf(value); return i < 0 ? 0 : i }
 
     function reload() {
@@ -50,6 +58,12 @@ ApplicationWindow {
         if (voiceBox.currentIndex < 0) voiceBox.editText = info.tts_voice
         wakeField.text = info.wake_words.join(", ")
         speakSwitch.checked = info.speak_replies
+        speedSlider.value = info.tts_speed
+        inBox.model = deviceModel(info.input_devices, info.input_device)
+        inBox.currentIndex = info.input_device === "" ? 0 : inBox.model.indexOf(info.input_device)
+        outBox.model = deviceModel(info.output_devices, info.output_device)
+        outBox.currentIndex = info.output_device === "" ? 0 : outBox.model.indexOf(info.output_device)
+        autostartSwitch.checked = info.autostart
 
         barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
         barBox.currentIndex = indexOr0(info.text_bar_modes, info.text_bar)
@@ -119,6 +133,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             TabButton { text: "General" }
             TabButton { text: "Voice" }
+            TabButton { text: "Listening" }
             TabButton { text: "Interface" }
             TabButton { text: "Prompt" }
         }
@@ -149,25 +164,39 @@ ApplicationWindow {
                 Item { Layout.fillHeight: true }
             }
 
-            // ---- Voice ----
+            // ---- Voice (what Friday says and how) ----
             ColumnLayout {
                 spacing: 4
-                FieldLabel { text: "Speech recognition model" }
-                ComboBox { id: sttBox; objectName: "sttBox"; Layout.fillWidth: true }
-                Hint { text: "Bigger models hear better but are slower. 'base.en' is a good start. A model downloads the first time it is used." }
-                FieldLabel { text: "Language" }
-                ComboBox { id: langBox; objectName: "langBox"; Layout.fillWidth: true }
-                Hint { text: "'auto' needs a model without '.en' in its name." }
                 FieldLabel { text: "Friday's voice (Piper voice id)" }
                 ComboBox { id: voiceBox; objectName: "voiceBox"; Layout.fillWidth: true; editable: true }
                 Hint {
                     text: "Installed: " + (info.installed_voices && info.installed_voices.length ? info.installed_voices.join(", ") : "none yet")
                           + ". Others download when you save. Browse voices at huggingface.co/rhasspy/piper-voices."
                 }
+                FieldLabel { text: "Speech speed: " + speedSlider.value.toFixed(2) + "x" }
+                Slider { id: speedSlider; objectName: "speedSlider"; Layout.fillWidth: true; from: 0.6; to: 1.6; stepSize: 0.05 }
+                FieldLabel { text: "Speakers" }
+                ComboBox { id: outBox; objectName: "outBox"; Layout.fillWidth: true }
+                Hint { text: "Where Friday's voice plays. Applies from the next sentence." }
+                Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud"; Layout.topMargin: 8 }
+                Item { Layout.fillHeight: true }
+            }
+
+            // ---- Listening (what Friday hears) ----
+            ColumnLayout {
+                spacing: 4
+                FieldLabel { text: "Microphone" }
+                ComboBox { id: inBox; objectName: "inBox"; Layout.fillWidth: true }
+                Hint { text: "Changing it reopens the microphone straight away." }
+                FieldLabel { text: "Speech recognition model" }
+                ComboBox { id: sttBox; objectName: "sttBox"; Layout.fillWidth: true }
+                Hint { text: "Bigger models hear better but are slower. 'base.en' is a good start. A model downloads the first time it is used." }
+                FieldLabel { text: "Language" }
+                ComboBox { id: langBox; objectName: "langBox"; Layout.fillWidth: true }
+                Hint { text: "'auto' needs a model without '.en' in its name." }
                 FieldLabel { text: "Wake words (comma separated)" }
                 Field { id: wakeField; objectName: "wakeField" }
                 Hint { text: "If it keeps mishearing 'Friday', add what it hears instead." }
-                Switch { id: speakSwitch; objectName: "speakSwitch"; text: "Speak replies aloud" }
                 Item { Layout.fillHeight: true }
             }
 
@@ -182,6 +211,7 @@ ApplicationWindow {
                 FieldLabel { text: "Stop shortcut  (example: <ctrl>+<shift>+<f12>)" }
                 Field { id: stopKeyField; objectName: "stopKeyField" }
                 Hint { text: "Leave a shortcut empty to turn it off. Shortcuts apply right after you save." }
+                Switch { id: autostartSwitch; objectName: "autostartSwitch"; text: "Start Friday when I log in"; Layout.topMargin: 12 }
                 Item { Layout.fillHeight: true }
             }
 
@@ -266,6 +296,10 @@ ApplicationWindow {
                         tts_voice: voiceBox.editText,
                         wake_words: wakeField.text,
                         speak_replies: speakSwitch.checked,
+                        tts_speed: speedSlider.value,
+                        input_device: deviceValue(inBox),
+                        output_device: deviceValue(outBox),
+                        autostart: autostartSwitch.checked,
                         text_bar: info.text_bar_modes[barBox.currentIndex],
                         text_bar_hotkey: barKeyField.text,
                         stop_hotkey: stopKeyField.text,

@@ -17,6 +17,8 @@ SAFE_COMMANDS = {
     "ls", "pwd", "date", "uptime", "df", "free", "whoami", "ps", "echo", "head", "tail",
     "grep", "uname", "hostname", "which", "wc", "du", "nvidia-smi", "lscpu", "cat", "id",
     "ip", "sensors", "lsblk", "env", "printenv", "whereis", "file", "stat", "sort", "uniq",
+    # Windows equivalents
+    "dir", "type", "where", "ver", "tasklist", "ipconfig", "systeminfo", "findstr",
 }
 # Never run, even if the user says yes.
 BLOCKED = [
@@ -26,6 +28,10 @@ BLOCKED = [
     r":\(\)\s*\{.*\};\s*:",
     r">\s*/dev/(sd|nvme|mmcblk|hd)",
     r"\bchmod\s+-R\s+\S*\s*/(\s|$)",
+    r"(?i)\bformat\s+[a-z]:",
+    r"(?i)\b(del|erase)\b.*\s/s\b.*\s[a-z]:\\?(\s|$)",
+    r"(?i)\b(rd|rmdir)\b.*\s/s\b.*\s[a-z]:\\?(\s|$)",
+    r"(?i)remove-item\b.*-recurse.*\s[a-z]:\\?(\s|$)",
 ]
 _SHELL_META = re.compile(r"[;&`<>]|\$\(|\|\||\n")
 
@@ -41,7 +47,7 @@ def classify_command(command: str) -> str:
         if not words or words[0] not in SAFE_COMMANDS:
             return "confirm"
         if words[0] in {"cat", "head", "tail", "grep"} and any(
-            w.startswith(("~/.ssh", "/etc/shadow", "~/.gnupg")) for w in words
+            any(mark in w.lower() for mark in (".ssh", "/etc/shadow", ".gnupg", "id_rsa", "id_ed25519")) for w in words
         ):
             return "confirm"
     return "safe"
