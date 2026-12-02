@@ -26,7 +26,8 @@ hiddenimports = collect_submodules("friday") + collect_submodules("pynput") + co
 # Packages that ship data files or native libraries PyInstaller can't discover by itself
 # (Whisper's VAD model, Piper's espeak data, ONNX / CTranslate2 runtimes, PortAudio on Windows/macOS).
 for package in ("faster_whisper", "piper", "ctranslate2", "onnxruntime", "tokenizers", "_sounddevice_data", "certifi",
-                "kokoro_onnx", "espeakng_loader", "phonemizer", "language_tags", "segments", "csvw"):
+                "kokoro_onnx", "espeakng_loader", "phonemizer", "language_tags", "segments", "csvw",
+                "ddgs", "primp", "lxml"):
     try:
         d, b, h = collect_all(package)
     except Exception:

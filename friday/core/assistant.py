@@ -57,6 +57,7 @@ class Assistant:
         self._speak_replies = bool(voice["speak_replies"])
         self.reload()
         events.bus.subscribe("user_text", self.submit)  # text typed into the HUD
+        events.bus.subscribe("announce", self._announce)  # timers and other things Friday says unprompted
         # Off the GUI thread: reconfiguring waits for any request that is still running.
         events.bus.subscribe("settings_saved", lambda _=None: threading.Thread(
             target=self._on_settings_saved, daemon=True, name="settings").start())
@@ -121,6 +122,13 @@ class Assistant:
         hotkey.restart()
         self._apply_voice_settings()
         self.reload()
+
+    def _announce(self, text: str) -> None:
+        print(f"[friday] {text}", flush=True)
+        if self.tts and self._speak_replies:
+            self.tts.say(text)
+        else:
+            events.bus.publish("transcript", text)
 
     def shutdown(self) -> None:
         """Stop listening, talking and the hotkeys (called when Friday quits)."""

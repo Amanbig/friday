@@ -38,7 +38,7 @@ def run() -> int:
         from friday.core.tools import registry
 
         count = len(registry.names())
-        assert count >= 20, f"only {count} tools registered"
+        assert count >= 40, f"only {count} tools registered"
         return f"{count} tools"
 
     def config():
@@ -131,6 +131,16 @@ def run() -> int:
         keyboard.HotKey.parse("<ctrl>+<shift>+<f12>")
         return "pynput ready"
 
+    def web():
+        import ddgs  # noqa: F401
+        import lxml.etree  # noqa: F401
+        import primp  # noqa: F401
+
+        from friday.tools.everyday import calculate
+
+        assert calculate("6 * 7").endswith("= 42")
+        return "search libraries present"
+
     def screen():
         import mss  # noqa: F401
         from PIL import Image  # noqa: F401
@@ -150,6 +160,7 @@ def run() -> int:
     check("tool sandbox", sandbox)
     check("global hotkeys", hotkeys, required=False)   # unavailable on a headless Linux machine
     check("screen capture libraries", screen)
+    check("web search and everyday tools", web)
 
     report = "\n".join(lines) + f"\n{'OK' if not failures else f'{failures} FAILED'}\n"
     print(report, flush=True)

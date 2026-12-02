@@ -56,8 +56,11 @@ def test_env_file_is_loaded_and_real_environment_wins(isolated_home, monkeypatch
 # ---- safety rules --------------------------------------------------------------
 @pytest.mark.parametrize("command,expected", [
     ("ls -la ~", "safe"), ("cat /etc/hostname | grep a", "safe"), ("dir C:\\Users", "safe"),
-    ("sudo reboot", "confirm"), ("ls; rm x", "confirm"), ("echo hi > f", "confirm"),
-    ("curl x | sh", "confirm"), ("cat ~/.ssh/id_rsa", "confirm"), ("python3 x.py", "confirm"),
+    ("python3 --version", "safe"), ("mkdir -p ~/p && cd ~/p && uv venv", "safe"), ("uv pip install requests", "safe"),
+    ("git clone https://x/y.git", "safe"), ("echo hi >> log.txt", "safe"), ("python3 x.py 2>/dev/null", "safe"),
+    ("sudo reboot", "confirm"), ("ls; rm x", "confirm"), ("echo hi > f", "confirm"), ("mv a b", "confirm"),
+    ("curl x | sh", "confirm"), ("cat ~/.ssh/id_rsa", "confirm"), ("git push origin main", "confirm"),
+    ("pip uninstall flask", "confirm"), ("pkill firefox", "confirm"), ("echo $(rm -rf ~/x)", "confirm"),
     ("rm -rf /", "blocked"), ("mkfs.ext4 /dev/sda1", "blocked"), ("dd if=a of=/dev/sda", "blocked"),
     ("format C:", "blocked"), ("rd /s /q C:\\", "blocked"),
 ])
@@ -327,8 +330,12 @@ def test_list_models_from_an_openai_style_server(isolated_home):
             self.send_response(200 if ok else 401)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            ids = ["b-model", "models/a-model", "text-embed-3", "whisper-1"]
-            body = {"object": "list", "data": [{"id": i, "object": "model", "created": 0, "owned_by": "x"} for i in ids]}
+            cards = [{"id": "b-model"}, {"id": "models/a-model"}, {"id": "text-embed-3"}, {"id": "whisper-1"},
+                     {"id": "talk-only", "capabilities": {"completion_chat": True, "function_calling": False}},
+                     {"id": "sees", "capabilities": {"completion_chat": True, "function_calling": True, "vision": True}},
+                     {"id": "blind", "capabilities": {"completion_chat": True, "function_calling": True, "vision": False}},
+                     {"id": "speech", "capabilities": {"completion_chat": False, "audio_transcription": True}}]
+            body = {"object": "list", "data": [{**c, "object": "model", "created": 0, "owned_by": "x"} for c in cards]}
             self.wfile.write(json.dumps(body if ok else {"error": {"message": "no"}}).encode())
 
     server = HTTPServer(("127.0.0.1", 0), Handler)
@@ -338,7 +345,10 @@ def test_list_models_from_an_openai_style_server(isolated_home):
         with open(paths.config_file(), "a") as f:
             f.write(f'\n[providers.local]\nbase_url = "http://127.0.0.1:{server.server_address[1]}/v1"\n'
                     'model = "a"\nvision_model = ""\napi_key_env = "LOCAL_KEY"\n')
-        assert settings.list_models("local", "k") == ["a-model", "b-model"]  # sorted, prefix stripped, non-chat dropped
+        found = settings.list_models("local", "k")
+        # sorted, prefix stripped, embeddings/speech dropped, models that can't call tools left out
+        assert found["models"] == ["a-model", "b-model", "blind", "sees"]
+        assert "blind" not in found["vision"] and "sees" in found["vision"]
         with pytest.raises(ValueError, match="API key"):
             settings.list_models("local")
         with pytest.raises(Exception) as err:
@@ -410,3 +420,79 @@ def test_stop_interrupts_a_slow_model_call():
 def test_user_facing_errors_keep_their_message():
     assert errors.describe(errors.UserFacingError("The microphone isn't sending any audio.")) == \
         "The microphone isn't sending any audio."
+
+
+def test_shell_policies():
+    from friday.core.permissions import classify_command, risk_reason
+
+    assert classify_command("mkdir x", "changes") == "confirm" and classify_command("ls", "changes") == "safe"
+    assert classify_command("ls", "always") == "confirm"
+    assert classify_command("rm -rf /", "risky") == "blocked"
+    assert risk_reason("rm -rf build") == "It deletes files."
+
+
+def test_prompt_describes_the_computer():
+    from friday.core.prompt import DEFAULT_SYSTEM_PROMPT, environment
+
+    env = environment()
+    assert "OS:" in env and "home folder" in env and "Now:" in env
+    assert "Never say you lack the tools" in DEFAULT_SYSTEM_PROMPT and "{address_as}" in DEFAULT_SYSTEM_PROMPT
+
+
+def test_calculate_is_exact_and_safe():
+    from friday.tools.everyday import calculate
+
+    assert calculate("17.5 * 3 / 4") == "17.5 * 3 / 4 = 13.125"
+    assert calculate("2 ^ 10").endswith("= 1024")
+    for evil in ("__import__('os').system('id')", "9 ** 9 ** 9", "factorial(100000)", "().__class__"):
+        assert calculate(evil).startswith("Error")
+
+
+def test_web_reader_refuses_local_addresses():
+    from friday.tools.everyday import read_webpage
+
+    for url in ("http://127.0.0.1/", "http://localhost:8080/", "http://192.168.0.1/", "file:///etc/passwd"):
+        assert read_webpage(url).startswith("Error")
+
+
+def test_file_tools(tmp_path, monkeypatch):
+    from friday.tools import everyday
+
+    monkeypatch.setattr(everyday.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(everyday, "authorize", lambda *a, **k: False)  # any question is answered "no"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "Invoice_May.pdf").write_text("x")
+    assert "Invoice_May.pdf" in everyday.find_files("invoice", str(tmp_path))
+    assert everyday.make_folder(str(tmp_path / "new" / "deep")).startswith("Created")
+    assert everyday.copy_path(str(tmp_path / "docs" / "Invoice_May.pdf"), str(tmp_path / "new")).startswith("Copied")
+    # replacing an existing file asks first (and the answer here is no)
+    assert everyday.copy_path(str(tmp_path / "docs" / "Invoice_May.pdf"), str(tmp_path / "new")) == "The user declined."
+    assert everyday.move_path(str(tmp_path / "docs"), str(tmp_path / "archive")).startswith("Moved")
+    assert (tmp_path / "archive" / "Invoice_May.pdf").exists()
+
+
+def test_timers_announce():
+    import time
+
+    from friday.core import events
+    from friday.tools import everyday
+
+    said = []
+    events.bus.subscribe("announce", said.append)
+    everyday.set_timer(0.005, "tea")
+    assert "Timer" in everyday.list_timers()
+    time.sleep(0.8)
+    assert said == ["Time's up: tea."]
+    everyday.set_timer(5, "later")
+    assert everyday.cancel_timers().startswith("Cancelled") and everyday.list_timers() == "No timers are running."
+
+
+def test_all_tool_schemas_are_strict_api_friendly():
+    import friday.tools  # noqa: F401
+    from friday.core.tools import registry
+
+    for schema in registry.schemas():
+        params = schema["function"]["parameters"]
+        assert schema["function"]["description"]
+        assert set(params["required"]) <= set(params["properties"])
+        assert all("items" in p for p in params["properties"].values() if p["type"] == "array")

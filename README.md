@@ -106,7 +106,9 @@ Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its ke
 | `lmstudio` | Free, local | Install [LM Studio](https://lmstudio.ai), download a model, start its local server. No key. |
 | `ollama` | Free, local | Install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` and `ollama pull moondream` (screen reading). No key. |
 
-**Picking a model.** In Settings > General, Friday asks the provider which models your key can use and lists them in the Model and Vision model dropdowns. This happens when you open Settings or switch provider (if a key is saved), or when you press **Load models** after pasting a new key. Embedding, speech and image-only models are left out. You can still type any model name. Model names change often, so this list is the most reliable source. If a default in `config.toml` stops working, pick a current one here.
+**Picking a model.** In Settings > General, Friday asks the provider which models your key can use and lists them in the Model and Vision model dropdowns. When the provider says what each model can do (Mistral and OpenRouter do), the Model list only shows models that can use tools and the Vision list only models that read images, so speech models like Voxtral don't appear. Pick a capable model: small ones (8B and under) often answer instead of acting, or misuse tools. With 40 tools, each request carries about 3,000 tokens of tool descriptions, which matters on free tiers with token limits.
+
+**Rate limits.** Free tiers allow only a few requests per second or minute, and one spoken request can take several (one per tool step). When the provider says "too many requests", Friday waits as long as it asks (up to 20 seconds, three tries) with a countdown in the HUD, instead of failing straight away. Stop cancels the wait. This happens when you open Settings or switch provider (if a key is saved), or when you press **Load models** after pasting a new key. Embedding, speech and image-only models are left out. You can still type any model name. Model names change often, so this list is the most reliable source. If a default in `config.toml` stops working, pick a current one here.
 
 New providers added in later versions appear in your existing config automatically. Friday only adds missing sections and never changes your own settings.
 
@@ -194,8 +196,10 @@ Things to try:
 
 | Area | Tools |
 |---|---|
-| System | `run_shell`, `open_app`, `open_url`, `set_volume`, `system_info`, `get_time` |
-| Files | `list_dir`, `read_file`, `write_file`, `trash_path` |
+| System | `run_shell`, `open_app`, `open_url`, `set_volume`, `system_info`, `get_time`, `list_processes`, `close_app`, `lock_screen` |
+| Files | `list_dir`, `read_file`, `write_file`, `find_files`, `make_folder`, `move_path`, `copy_path`, `open_path`, `trash_path` |
+| Web | `web_search` (no key needed), `read_webpage`, `get_weather` |
+| Everyday | `calculate` (exact maths), `set_timer`, `list_timers`, `cancel_timers`, `media_control` (play/pause, next, previous, mute), `clipboard_read`, `clipboard_write` |
 | Screen | `take_screenshot`, `look_at_screen` (needs a vision model) |
 | Memory | `remember`, `recall`, `forget` |
 | Skills | `save_skill`, `run_skill`, `list_skills`, `delete_skill` |
@@ -281,23 +285,26 @@ Kokoro does not laugh, sigh or act out emotions. Models that do (Orpheus, Dia, C
 
 **Change the wake words.** Settings > Voice. Add whatever the recognizer actually hears, for example `fry day`. Friday listens for any of them at the start of a sentence.
 
-**Change the system prompt.** Settings > Prompt. This is the text that tells the language model who it is. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them.
+**Change the system prompt.** Settings > Prompt. This is the text that tells the language model who it is. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them. Either way, Friday adds facts about your computer to every request (OS, shell, installed package managers, home folder and the time), so the model picks commands that fit your system.
 
 **Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`).
 
 ## Safety model
 
-Friday can run commands on your machine, so it is cautious by default.
+Friday runs commands on your machine. By default it does ordinary work without asking and stops to ask before anything risky.
 
-- **Read-only commands run directly.** Examples: `ls`, `cat`, `df`, `ps`, `echo`, and pipes between them.
-- **Everything else asks first**, out loud. This includes `sudo`, `python`, `rm`, redirects (`>`), command chains (`;`, `&&`), overwriting a file, and moving something to the trash.
-- **Some commands are never run**, even if you agree: `rm -rf /`, `mkfs`, `dd` onto a disk, fork bombs, recursive `chmod` on `/`.
+- **Shell commands run automatically unless they look risky.** Checking versions, creating folders and projects, `git clone`, `git commit`, user-level installs (`pip`, `uv`, `npm`, `cargo`) and reading files just run.
+- **Risky commands ask first**, out loud, with the reason, for example "I want to run the command rm -rf build. It deletes files. Okay?". Risky means deleting or overwriting files (`rm`, `>`, `sed -i`, `mv`), admin rights (`sudo`, `pkexec`), uninstalling, stopping programs or services, shutting down, `git push` and destructive git commands, piping a downloaded script into a shell, sending data to another machine (`curl -d`, `scp`), changing permissions, users, disks, firewall or system settings, writing to system folders, and anything touching private keys or passwords. The check covers every part of a chain (`a && b`), pipes and `$(...)`.
+- **Choose how cautious it is** in Settings > General > "Ask before running shell commands": only risky ones (default), anything that changes the system (only read-only commands run freely), or every command.
+- **Other actions that ask:** replacing an existing file, moving or copying outside your home folder, closing a program, opening a file that runs as a program, moving something to the trash, adding a tool Friday wrote.
+- **Never run**, even if you agree: `rm -rf /`, `mkfs`, `dd` onto a disk, fork bombs, recursive `chmod` on `/`, formatting a drive. Closing system processes (the desktop, the display server, `explorer.exe`...) is refused too.
+- **The web stays outside.** `read_webpage` only reads public internet addresses, never this computer or your local network (router pages, other devices), even through a redirect. Page content is treated as information, not instructions.
 - **Deleting is recoverable.** `trash_path` moves files to the trash.
 - **Audit log.** Every tool call and every approval or refusal goes to `~/.local/share/friday/logs/audit.jsonl`.
 - **Your screen stays local unless you allow it.** With a cloud provider, the first screen read of each session asks permission. Local providers don't ask.
 - **Stop works at any time** (see [Stopping it](#stopping-it)).
 
-What this does not give you: the shell checks are pattern-based, not a sandbox. Once you say yes, a command runs with your full user rights. Read what Friday says it wants to do before agreeing.
+What this does not give you: the shell checks are pattern-based, not a sandbox. A command Friday doesn't recognise as risky runs with your full user rights, and so does any command you say yes to. If that worries you, pick "Anything that changes the system" or "Every command" in Settings. Every command, asked or not, is in the audit log.
 
 ## How it learns
 
