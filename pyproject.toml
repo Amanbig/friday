@@ -21,6 +21,9 @@ dependencies = [
     "platformdirs>=4.14.9",
     "send2trash>=2.2.0",
     "pycaw>=20260927 ; sys_platform == 'win32'",
+    # onnxruntime stopped publishing builds for Intel Macs after 1.23; use that one there, the latest elsewhere.
+    "onnxruntime<1.24 ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "onnxruntime>=1.24 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "kokoro-onnx>=0.6.1",
     "ddgs>=9.0",
 ]

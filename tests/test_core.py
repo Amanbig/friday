@@ -364,15 +364,18 @@ def test_shell_command_that_leaves_a_program_running_returns_at_once():
 
     from friday.core import proc
 
+    # A background program that keeps the output open; on Windows `&` means "then", so use `start /b` there.
+    command = ("start \"\" /b ping -n 30 127.0.0.1 >NUL & echo started" if sys.platform == "win32"
+               else "sleep 30 & echo started")
     start = time.time()
-    code, out = proc.run("sleep 30 & echo started", shell=True, timeout=10)
+    code, out = proc.run(command, shell=True, timeout=10)
     assert (code, out.strip()) == (0, "started") and time.time() - start < 5
 
 
 def test_shell_timeout_kills_the_whole_command():
     from friday.core import proc
 
-    code, _ = proc.run("sleep 30", shell=True, timeout=1)
+    code, _ = proc.run("ping -n 30 127.0.0.1 >NUL" if sys.platform == "win32" else "sleep 30", shell=True, timeout=1)
     assert code is None
 
 

@@ -15,8 +15,19 @@ fi
 uv sync
 
 # The real test for PortAudio: can the audio package load it? (Works without ldconfig, which some
-# distributions keep out of normal users' PATH.)
-if ! uv run python -c "import sounddevice" >/dev/null 2>&1; then
+# distributions keep out of normal users' PATH.) A missing library is an OSError; any other error means the
+# library is there but no sound system is running right now (a server, a CI machine), which is fine for setup.
+status=0
+uv run python - <<'PY' || status=$?
+import sys
+try:
+    import sounddevice  # noqa: F401
+except OSError:
+    sys.exit(3)
+except Exception as exc:
+    print(f"Note: PortAudio is installed, but no sound system is running right now ({str(exc)[:80]}).")
+PY
+if [ "$status" -eq 3 ]; then
   echo "Friday needs the PortAudio library for the microphone and speakers. Install it with:"
   if command -v apt >/dev/null; then echo "  sudo apt install libportaudio2"
   elif command -v dnf >/dev/null; then echo "  sudo dnf install portaudio"
