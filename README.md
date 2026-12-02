@@ -100,7 +100,15 @@ Flags combine, for example `./run.sh --text --no-overlay --mute` for a terminal-
 
 Say "Friday" followed by a command, or say "Friday" alone, wait for "Yes?", and then give the command. "Hey Friday" works too. The wake word must come at the start of the sentence, so a sentence like "it is Friday today" does not trigger it.
 
-You can also type into the box at the bottom of the HUD instead of speaking. Press Enter to send. Typing "stop" stops the current task.
+You can also type instead of speaking. Press Enter to send. Typing "stop" stops the current task. Where the text bar appears is up to you (Settings > Interface):
+
+| Text bar | Behaviour |
+|---|---|
+| Always visible (default) | The bar is always at the bottom of the HUD. |
+| Show with a shortcut | The HUD stays clean. Press `Ctrl+Shift+F9` (or right-click > Type a command) to open the bar. Enter sends and closes it. Escape closes it. |
+| Hidden | No text bar. Voice only. |
+
+In any mode, the shortcut focuses the bar if it is already showing. Change the shortcut in Settings. Window managers differ in how they hand keyboard focus to an always-on-top window. If the bar opens but won't take typing, click it once.
 
 The HUD shows what Friday is doing:
 
@@ -201,9 +209,15 @@ api_key_env = "GROQ_API_KEY"                                  # name of the vari
 
 The defaults for a new install live in `friday/default_config.toml`. If you delete `~/.config/friday/config.toml`, Friday recreates it from that file.
 
-**Change the voice.** Browse voices at [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices). Download a voice's `.onnx` and `.onnx.json` files into `~/.local/share/friday/models/piper/`, then change `DEFAULT_MODEL` in `friday/core/voice_output.py`.
+**Change the voice.** Settings > Voice. Pick one from the list or type any Piper voice id from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (for example `en_US-lessac-medium`). If it isn't installed, Friday downloads it in the background when you save and keeps the current voice until the download works.
 
-**Change the speech model.** `VoiceInput` defaults to `base.en` (fast, English only). For better accuracy at the cost of speed, change `model_size` in `friday/core/voice_input.py` to `small.en`.
+**Change the speech recognition model.** Settings > Voice. `base.en` (the default) is fast and English only. `small.en` hears better but is slower on a CPU. Models without `.en` support other languages when Language is set to `auto`. A new model downloads the first time you speak after saving.
+
+**Change the wake words.** Settings > Voice. Add whatever the recognizer actually hears, for example `fry day`. Friday listens for any of them at the start of a sentence.
+
+**Change the system prompt.** Settings > Prompt. This is the text that tells the language model who it is. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them.
+
+**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`).
 
 ## Safety model
 
@@ -246,7 +260,7 @@ The HUD banner gives a short reason. The full traceback is in `~/.local/share/fr
 - Check the mic works: `arecord -d 3 test.wav && aplay test.wav`.
 - Make sure the right input is the system default (`pavucontrol` or your sound settings).
 - Speak after the HUD says `Say "Friday" to wake me.` The first half-minute is model loading.
-- Whisper sometimes mishears the name. Run `./run.sh --text` first to confirm the rest works, then adjust the spellings in `WAKE_RE` in `friday/core/voice_input.py`.
+- Whisper sometimes mishears the name. Run `./run.sh --text` first to confirm the rest works, then add what it hears (for example `fry day`) as an extra wake word in Settings > Voice.
 - In a noisy room, the one-second noise calibration at startup can set the threshold too high. Restart Friday in a quiet moment.
 
 **No sound from Friday.**
@@ -334,6 +348,7 @@ friday/core/
   brain.py                  agent loop: LLM -> tools -> answer
   tools.py                  tool registry
   commands.py               "stop" and similar control phrases
+  prompt.py                 the built-in system prompt
   voice_input.py            mic, wake word, speech-to-text
   voice_output.py           text-to-speech
   permissions.py            risk rules, spoken confirmations, audit log
