@@ -48,6 +48,7 @@ ApplicationWindow {
         providerBox.currentIndex = indexOr0(info.provider_names, info.provider)
         fill(providerBox.currentText)
         roundsBox.value = info.max_tool_rounds
+        shellBox.currentIndex = Math.max(0, ["risky", "changes", "always"].indexOf(info.shell_confirm))
 
         sttBox.model = info.stt_models
         sttBox.currentIndex = indexOr0(info.stt_models, info.stt_model)
@@ -110,7 +111,7 @@ ApplicationWindow {
 
     Connections {
         target: bridge
-        function onModelsFetched(provider, models, error) {
+        function onModelsFetched(provider, models, visionModels, error) {
             if (provider !== providerBox.currentText) return   // the user switched provider meanwhile
             if (error !== "") {
                 modelStatus.color = "#ff8a8a"
@@ -119,9 +120,10 @@ ApplicationWindow {
             }
             var model = modelBox.editText, vision = visionBox.editText
             setChoices(modelBox, models, model)
-            setChoices(visionBox, [""].concat(models), vision)
+            setChoices(visionBox, [""].concat(visionModels), vision)
             modelStatus.color = "#7dff9b"
-            modelStatus.text = models.length + " models available. Pick one or type a name."
+            modelStatus.text = models.length + " models that can use tools. Pick one or type a name. "
+                + "Bigger models follow instructions better (e.g. mistral-medium or mistral-large over ministral)."
         }
     }
 
@@ -226,6 +228,14 @@ ApplicationWindow {
                 FieldLabel { text: "Max steps per request" }
                 SpinBox { id: roundsBox; objectName: "roundsBox"; from: 1; to: 20; editable: true }
                 Hint { text: "How many tool calls Friday may chain for one request." }
+                FieldLabel { text: "Ask before running shell commands" }
+                ComboBox {
+                    id: shellBox
+                    objectName: "shellBox"
+                    Layout.fillWidth: true
+                    model: ["Only risky ones (deleting, admin rights, uninstalling...)", "Anything that changes the system", "Every command"]
+                }
+                Hint { text: "Commands such as rm -rf / are always refused. Every command is logged in the audit log." }
                 Item { Layout.fillHeight: true }
             }
 
@@ -385,6 +395,7 @@ ApplicationWindow {
                         vision_model: visionBox.editText,
                         api_key: keyField.text,
                         max_tool_rounds: roundsBox.value,
+                        shell_confirm: ["risky", "changes", "always"][shellBox.currentIndex],
                         stt_model: sttBox.currentText,
                         stt_language: langBox.currentText,
                         tts_voice: voiceBox.editText,

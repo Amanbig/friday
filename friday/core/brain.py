@@ -9,13 +9,15 @@ from friday.core import events
 from friday.core import errors, feedback
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
-from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
+from friday.core.prompt import DEFAULT_SYSTEM_PROMPT, environment
 from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
-LLM_TIMEOUT_S = 45     # one attempt; the SDK retries once on connection errors and 5xx
-LLM_RETRIES = 1
+LLM_TIMEOUT_S = 45     # per attempt
+LLM_RETRIES = 0        # retries are handled in _ask_model, so rate limits can be waited out properly
+RATE_LIMIT_TRIES = 3
+RATE_LIMIT_MAX_WAIT_S = 20
 
 
 class Cancelled(Exception):
@@ -161,9 +163,40 @@ class Brain:
     def _system_prompt(self) -> str:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
         address = self.config.address_as.strip() or "the user"
-        return prompt.replace("{address_as}", address)
+        return prompt.replace("{address_as}", address) + "\n\n" + environment()
 
     def _ask_model(self, kwargs: dict):
+        """Call the model. Waits out rate limits (as long as the provider asks, a few times) and retries
+        one dropped connection. Stop cancels at once, including while waiting."""
+        import openai
+
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                return self._ask_model_once(kwargs)
+            except openai.RateLimitError as exc:
+                if attempt >= RATE_LIMIT_TRIES:
+                    raise
+                wait = self._retry_after(exc, default=2.0 * attempt)
+            except (openai.APIConnectionError, openai.InternalServerError):
+                if attempt >= 2:
+                    raise
+                wait = 1.0
+            for left in range(int(wait + 0.999), 0, -1):  # countdown in the HUD; Stop works throughout
+                events.bus.publish("transcript", f"{self.config.provider} is busy (rate limit). Retrying in {left}s...")
+                if self._cancel.wait(1.0):
+                    raise Cancelled()
+
+    @staticmethod
+    def _retry_after(exc, default: float) -> float:
+        try:
+            value = float(exc.response.headers.get("retry-after", default))
+        except (AttributeError, TypeError, ValueError):
+            value = default
+        return max(1.0, min(value, RATE_LIMIT_MAX_WAIT_S))
+
+    def _ask_model_once(self, kwargs: dict):
         """Call the model on a worker thread so Stop takes effect at once instead of after the request ends."""
         box: dict = {}
         done = threading.Event()

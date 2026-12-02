@@ -134,6 +134,11 @@ def _make_wrapper(path: Path, name: str, doc: str) -> Callable[..., Any]:
     return wrapper
 
 
+def _param_schema(type_name: str) -> dict:
+    kind = _TYPES.get(type_name, "string")
+    return {"type": kind, "items": {"type": "string"}} if kind == "array" else {"type": kind}  # strict APIs need items
+
+
 def _register(path: Path, name: str) -> str | None:
     """Register a saved tool. Returns an error string, or None on success."""
     desc = _run_sandbox(path, name, "describe", timeout=30)
@@ -147,7 +152,7 @@ def _register(path: Path, name: str) -> str | None:
             "description": info["doc"] or name,
             "parameters": {
                 "type": "object",
-                "properties": {p["name"]: {"type": _TYPES.get(p["type"], "string")} for p in info["params"]},
+                "properties": {p["name"]: _param_schema(p["type"]) for p in info["params"]},
                 "required": [p["name"] for p in info["params"] if p["required"]],
             },
         },

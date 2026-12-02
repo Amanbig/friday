@@ -52,6 +52,7 @@ def get_state() -> dict:
         "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
         "max_tool_rounds": int(llm.get("max_tool_rounds", 8)),
         "stop_hotkey": config.stop_hotkey(data),
+        "shell_confirm": data.get("control", {}).get("shell_confirm", "risky"),
         "text_bar": ui["text_bar"],
         "text_bar_hotkey": ui["text_bar_hotkey"],
         "stt_model": voice["stt_model"],
@@ -82,13 +83,28 @@ def get_state() -> dict:
 
 
 # Model ids that are clearly not chat models (embeddings, speech, images, moderation...).
-_NOT_CHAT = re.compile(r"embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|rerank|guard|davinci|babbage|ocr", re.I)
+_NOT_CHAT = re.compile(r"embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|rerank|guard|davinci|babbage|ocr|voxtral", re.I)
 
 
-def list_models(provider: str, api_key: str = "") -> list[str]:
-    """Ask a provider which models it offers (the OpenAI-style GET /models). Raises on network or auth errors.
+def _capabilities(card: dict) -> tuple[bool | None, bool | None, bool]:
+    """(can call tools, can read images, is a chat model) from whatever the provider reports. None = unknown."""
+    caps = card.get("capabilities")
+    if isinstance(caps, dict):  # Mistral
+        chat = caps.get("completion_chat", True) is not False
+        return caps.get("function_calling"), caps.get("vision"), chat
+    params = card.get("supported_parameters")
+    arch = card.get("architecture") or {}
+    if isinstance(params, list):  # OpenRouter
+        inputs = arch.get("input_modalities") or []
+        return "tools" in params, ("image" in inputs) if inputs else None, "text" in (arch.get("output_modalities") or ["text"])
+    return None, None, True
 
-    `api_key` is the key typed in Settings; if empty, the saved key is used.
+
+def list_models(provider: str, api_key: str = "") -> dict:
+    """Ask a provider which models it offers (OpenAI-style GET /models). Raises on network or auth errors.
+
+    Returns {"models": chat models that can use tools (or unknown), "vision": models that can read images
+    (or unknown)}. `api_key` is the key typed in Settings; if empty, the saved key is used.
     """
     from openai import OpenAI
 
@@ -101,12 +117,21 @@ def list_models(provider: str, api_key: str = "") -> list[str]:
     if not key:
         raise ValueError(f"Enter the {provider} API key first.")
     client = OpenAI(base_url=p["base_url"], api_key=key, timeout=20, max_retries=0)
-    ids = set()
+    chat, vision = set(), set()
     for model in client.models.list():
+        card = model.model_dump() if hasattr(model, "model_dump") else {}
         mid = str(model.id).removeprefix("models/")  # Gemini prefixes ids with "models/"
-        if mid and not _NOT_CHAT.search(mid):
-            ids.add(mid)
-    return sorted(ids, key=str.lower)
+        if not mid or _NOT_CHAT.search(mid):
+            continue
+        tools, sees, is_chat = _capabilities(card)
+        if not is_chat:
+            continue
+        if tools is not False:   # Friday needs tool calling; skip models the provider says can't do it
+            chat.add(mid)
+        if sees is not False:
+            vision.add(mid)
+    order = lambda ids: sorted(ids, key=str.lower)  # noqa: E731
+    return {"models": order(chat), "vision": order(vision)}
 
 
 def _validate_hotkey(combo: str) -> str | None:
@@ -211,6 +236,11 @@ def save(values: dict) -> tuple[bool, str]:
     if not 1 <= rounds <= 20:
         return False, "Max steps must be between 1 and 20."
 
+    from friday.core.permissions import SHELL_POLICIES
+
+    shell_confirm = str(values.get("shell_confirm", current["shell_confirm"])).strip()
+    if shell_confirm not in SHELL_POLICIES:
+        return False, f"Shell confirmation must be one of: {', '.join(SHELL_POLICIES)}."
     stop_hotkey = str(values.get("stop_hotkey", current["stop_hotkey"])).strip()
     bar_hotkey = str(values.get("text_bar_hotkey", current["text_bar_hotkey"])).strip()
     for combo in (stop_hotkey, bar_hotkey):
@@ -274,6 +304,7 @@ def save(values: dict) -> tuple[bool, str]:
     section["model"] = model
     section["vision_model"] = vision_model
     _table(doc, "control")["stop_hotkey"] = stop_hotkey
+    doc["control"]["shell_confirm"] = shell_confirm
     ui = _table(doc, "ui")
     ui["text_bar"], ui["text_bar_hotkey"] = text_bar, bar_hotkey
     voice = _table(doc, "voice")

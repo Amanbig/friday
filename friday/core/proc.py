@@ -12,12 +12,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 
 def run(cmd: str | list[str], *, shell: bool = False, timeout: float = 30, cwd: str | Path | None = None,
-        input_text: str | None = None) -> tuple[int | None, str]:
-    """Returns (exit code, combined stdout+stderr). Exit code is None if the command timed out."""
+        input_text: str | None = None, cancel: threading.Event | None = None) -> tuple[int | None, str]:
+    """Returns (exit code, combined stdout+stderr). Exit code is None if the command timed out or `cancel` was set."""
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}
     with tempfile.TemporaryFile() as out:
         stdin = subprocess.PIPE if input_text is not None else subprocess.DEVNULL  # never wait on the terminal
@@ -29,7 +31,14 @@ def run(cmd: str | list[str], *, shell: bool = False, timeout: float = 30, cwd: 
                     proc.stdin.close()
                 except (BrokenPipeError, OSError):
                     pass
-            code = proc.wait(timeout=timeout)
+            deadline = time.monotonic() + timeout
+            while True:  # wait in short steps so Stop can end a long command
+                try:
+                    code = proc.wait(timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
+                        raise
         except subprocess.TimeoutExpired:
             kill_tree(proc)
             code = None

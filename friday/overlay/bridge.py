@@ -15,7 +15,7 @@ class Bridge(QObject):
     openSettingsRequested = Signal()
     textBarModeChanged = Signal()
     toggleTextBarRequested = Signal()
-    modelsFetched = Signal(str, list, str)  # provider, model ids, error message ('' if fine)
+    modelsFetched = Signal(str, list, list, str)  # provider, chat models, vision models, error ('' if fine)
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
     _stateIn = Signal(str)
     _levelIn = Signal(float)
@@ -149,13 +149,13 @@ class Bridge(QObject):
 
         def work() -> None:
             try:
-                models, error = settings.list_models(provider, api_key), ""
+                found, error = settings.list_models(provider, api_key), ""
             except Exception as exc:
                 from friday.core import errors
 
-                models = []
+                found = {"models": [], "vision": []}
                 error = str(exc) if isinstance(exc, ValueError) else errors.describe(exc)
-            self.modelsFetched.emit(provider, models, error)  # queued to the GUI thread by Qt
+            self.modelsFetched.emit(provider, found["models"], found["vision"], error)  # queued to the GUI thread
 
         threading.Thread(target=work, daemon=True, name="list-models").start()
 

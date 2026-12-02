@@ -55,7 +55,8 @@ class ToolRegistry:
         props: dict[str, dict] = {}
         required: list[str] = []
         for pname, param in inspect.signature(fn).parameters.items():
-            props[pname] = {"type": _JSON_TYPES.get(hints.get(pname, str), "string")}
+            kind = _JSON_TYPES.get(hints.get(pname, str), "string")
+            props[pname] = {"type": kind, "items": {"type": "string"}} if kind == "array" else {"type": kind}
             if param.default is inspect.Parameter.empty:
                 required.append(pname)
         return {

@@ -10,6 +10,9 @@ max_tool_rounds = 8
 [control]
 # Global kill switch (X11). Also: say "Friday, stop", type "stop", or use the HUD menu.
 stop_hotkey = "<ctrl>+<shift>+<f12>"
+# Which shell commands Friday asks about first: risky (deleting, admin rights, uninstalling...)
+# | changes (anything that is not read-only) | always (every command).
+shell_confirm = "risky"
 
 [ui]
 text_bar = "always"                     # always | hotkey | hidden

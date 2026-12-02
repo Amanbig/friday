@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -13,8 +14,8 @@ from pathlib import Path
 import psutil
 from send2trash import send2trash
 
-from friday.core import proc
-from friday.core.permissions import authorize, classify_command
+from friday.core import config, events, proc
+from friday.core.permissions import SHELL_POLICIES, audit, authorize, classify_command, risk_reason
 from friday.core.tools import tool
 
 MAX_OUTPUT = 3000
@@ -49,20 +50,31 @@ def system_info() -> str:
     return ", ".join(parts)
 
 
+_shell_stop = threading.Event()
+events.bus.subscribe("stop", lambda _=None: _shell_stop.set())
+
+
 @tool
-def run_shell(command: str, timeout: int = 30) -> str:
-    """Run a shell command and return its output. Read-only commands run directly; others ask the user first."""
-    level = classify_command(command)
+def run_shell(command: str, timeout: int = 60) -> str:
+    """Run a shell command and return its output. Most commands run right away. Risky ones (deleting, admin rights, uninstalling, stopping programs, shutting down, sending data...) ask the user first, automatically. Use timeout up to 600 seconds for installs and builds. Commands can't read keyboard input, so pass flags like -y."""
+    policy = config.read_config().get("control", {}).get("shell_confirm", "risky")
+    level = classify_command(command, policy if policy in SHELL_POLICIES else "risky")
     if level == "blocked":
         authorize(command, "blocked")
         return "Refused: that command is too dangerous to run."
-    if not authorize(f"run the command {command}", level):
-        return "The user declined."
-    timeout = min(max(int(timeout), 1), 300)
-    code, out = proc.run(command, shell=True, timeout=timeout, cwd=Path.home())
+    if level == "confirm":
+        reason = risk_reason(command) or ""
+        if not authorize(f"run the command {command}. {reason}".strip(), "confirm"):
+            return "The user declined."
+    else:
+        audit("authorize", f"run the command {command}", "auto-allowed")
+    timeout = min(max(int(timeout), 1), 600)
+    _shell_stop.clear()
+    code, out = proc.run(command, shell=True, timeout=timeout, cwd=Path.home(), cancel=_shell_stop)
     out = out.strip()
     if code is None:
-        return _clip(f"Command timed out after {timeout}s and was stopped.\n{out}".strip())
+        why = "was stopped" if _shell_stop.is_set() else f"timed out after {timeout}s and was stopped"
+        return _clip(f"The command {why}.\n{out}".strip())
     return _clip(f"exit {code}\n{out}" if code else out or "Done (no output).")
 
 
