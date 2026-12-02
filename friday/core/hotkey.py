@@ -15,6 +15,21 @@ def _configured_combo() -> str:
         return DEFAULT_COMBO
 
 
+_listener = None
+
+
+def restart():
+    """Stop the current listener and start a new one from the current config."""
+    global _listener
+    if _listener is not None:
+        try:
+            _listener.stop()
+        except Exception:
+            pass
+        _listener = None
+    return start()
+
+
 def start(combo: str | None = None):
     """Start listening in a background thread. Returns the listener, or None if unavailable."""
     combo = combo or _configured_combo()
@@ -24,6 +39,8 @@ def start(combo: str | None = None):
         listener = keyboard.GlobalHotKeys({combo: lambda: events.bus.publish("stop", None)})
         listener.daemon = True
         listener.start()
+        global _listener
+        _listener = listener
         return listener
     except Exception as exc:  # no X server, missing dependency, Wayland...
         print(f"[hotkey] unavailable: {exc}")

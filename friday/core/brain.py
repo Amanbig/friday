@@ -6,7 +6,7 @@ import threading
 from typing import Any
 
 from friday.core import events
-from friday.core import feedback
+from friday.core import errors, feedback
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
 from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
@@ -48,30 +48,40 @@ class Brain:
         if self._lock.locked():
             self._cancel.set()
 
+    def reconfigure(self, config: LLMConfig) -> None:
+        """Switch provider/model/key at runtime (used by Settings)."""
+        with self._lock:
+            from openai import OpenAI
+
+            self.config = config
+            self.client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=60)
+
     def respond(self, text: str) -> str:
         with self._lock:
             self._cancel.clear()
-            reward, pure = feedback.classify(text)
-            rated = bool(reward) and self.memory.rate_last(reward, text)
-            if rated:
-                self.skills.feedback_for_last_run(reward)
-                if pure:
-                    events.bus.publish("state", events.IDLE)
-                    return "Glad that worked."
-            events.bus.publish("state", events.THINKING)
-            self.history.append({"role": "user", "content": text})
-            self._turn_tools = []
-            self._turn_calls = []
-            self._context = self._build_context(text)
+            start = len(self.history)
             try:
+                reward, pure = feedback.classify(text)
+                rated = bool(reward) and self.memory.rate_last(reward, text)
+                if rated:
+                    self.skills.feedback_for_last_run(reward)
+                    if pure:
+                        events.bus.publish("state", events.IDLE)
+                        return "Glad that worked."
+                events.bus.publish("state", events.THINKING)
+                self.history.append({"role": "user", "content": text})
+                self._turn_tools = []
+                self._turn_calls = []
+                self._context = self._build_context(text)
                 reply = self._loop()
                 self.memory.log_episode(text, reply, self._turn_tools)
                 if self._turn_calls:  # remember it so the user can say "save that as a skill"
                     self.skills.last_calls = list(self._turn_calls)
                 return reply
             except Exception as exc:
+                del self.history[start:]  # drop a half-finished turn so later requests stay valid
                 events.bus.publish("state", events.IDLE)
-                return f"I couldn't reach the language model. {type(exc).__name__}."
+                return errors.report("brain", exc)
             finally:
                 self._trim()
 

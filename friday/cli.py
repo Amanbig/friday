@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 
-from friday.core import events
+from friday.core import errors, events
 
 
 def demo() -> None:
@@ -37,49 +37,12 @@ def demo() -> None:
                 time.sleep(0.04)
 
 
-def build_assistant(mute: bool):
-    """Create the brain and speech output. Returns a function that handles one command."""
-    from friday.core import hotkey
-    from friday.core.brain import Brain
-    from friday.core.config import load_llm_config
-    from friday.core.permissions import confirmation
-    from friday.core.tools import registry
-    import friday.tools  # noqa: F401  (registers built-in and generated tools)
-
-    config = load_llm_config()
-    brain = Brain(config, registry)
-    hotkey.start()
-
-    tts = None
-    if mute:
-        confirmation.set_speaker(lambda text: print(f"[friday asks] {text}", flush=True))
-    else:
-        from friday.core.voice_output import VoiceOutput
-
-        tts = VoiceOutput()
-        confirmation.set_speaker(tts.say)
-        tts.say("Friday online.")
-    print(f"[friday] provider={config.provider} model={config.model} tools={len(registry.names())}", flush=True)
-
-    def handle(command: str) -> None:
-        events.bus.publish("transcript", command)
-        reply = brain.respond(command)
-        print(f"[friday] {reply}", flush=True)
-        if tts:
-            tts.say(reply)
-        else:
-            events.bus.publish("transcript", reply)
-            events.bus.publish("state", events.IDLE)
-
-    return handle
-
-
-def stdin_loop(handle) -> None:
+def stdin_loop(assistant) -> None:
     print("Type commands (Ctrl+D to quit).", flush=True)
     for line in sys.stdin:
         line = line.strip()
         if line:
-            handle(line)
+            assistant.handle(line)
 
 
 def main() -> int:
@@ -97,32 +60,35 @@ def main() -> int:
         print(f"config: {paths.config_file()}\nkeys:   {paths.env_file()}\ndata:   {paths.data_dir()}")
         return 0
 
-    handle = None
+    errors.install_hooks()
+    assistant = None
     if args.demo:
         threading.Thread(target=demo, daemon=True).start()
     else:
-        handle = build_assistant(mute=args.mute)
+        from friday.core.assistant import Assistant
+
+        assistant = Assistant(mute=args.mute)
         if not args.text:
             from friday.core.voice_input import VoiceInput
 
             def on_command(cmd: str) -> None:
                 print(f"[command] {cmd}", flush=True)
-                threading.Thread(target=handle, args=(cmd,), daemon=True).start()
+                assistant.submit(cmd)
 
             VoiceInput(on_command=on_command).start()
 
     if args.no_overlay:
         try:
-            if args.text and handle:
-                stdin_loop(handle)
+            if args.text and assistant:
+                stdin_loop(assistant)
             else:
                 threading.Event().wait()
         except KeyboardInterrupt:
             pass
         return 0
 
-    if args.text and handle:
-        threading.Thread(target=stdin_loop, args=(handle,), daemon=True).start()
+    if args.text and assistant:
+        threading.Thread(target=stdin_loop, args=(assistant,), daemon=True).start()
     from friday.overlay.app import run
 
     return run()

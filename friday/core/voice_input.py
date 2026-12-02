@@ -14,7 +14,7 @@ from typing import Callable
 import numpy as np
 import sounddevice as sd
 
-from friday.core import events
+from friday.core import errors, events
 from friday.core.permissions import confirmation
 
 SAMPLE_RATE = 16000
@@ -65,7 +65,8 @@ class VoiceInput:
 
     # ---- lifecycle -------------------------------------------------------
     def start(self) -> None:
-        self._thread = threading.Thread(target=self._run, daemon=True, name="voice-input")
+        self._thread = threading.Thread(
+            target=errors.guarded_loop, args=("voice input", self._run, self._stop), daemon=True, name="voice-input")
         self._thread.start()
 
     def stop(self) -> None:

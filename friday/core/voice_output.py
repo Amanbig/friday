@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import sounddevice as sd
 
-from friday.core import events, paths
+from friday.core import errors, events, paths
 
 DEFAULT_MODEL = paths.models_dir() / "piper" / "en_GB-alan-medium.onnx"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
@@ -64,7 +64,7 @@ class VoiceOutput:
             try:
                 self._speak(text)
             except Exception as exc:  # audio device errors must not kill the thread
-                events.bus.publish("transcript", f"[tts error] {exc}")
+                errors.report("speech output", exc)
             finally:
                 events.bus.publish("level", 0.0)
                 if self._queue.empty():
