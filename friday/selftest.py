@@ -48,8 +48,12 @@ def run() -> int:
         return cfg.read_config()["llm"]["provider"]
 
     def portaudio():
-        import sounddevice
-
+        try:
+            import sounddevice
+        except OSError as exc:  # the PortAudio library itself is missing: a broken install
+            raise RuntimeError(f"PortAudio library not found: {exc}") from exc
+        except Exception as exc:  # it loaded, but this machine has no working sound system (e.g. a CI runner)
+            return f"library present; no sound system running here ({str(exc)[:70]})"
         return f"{len(sounddevice.query_hostapis())} audio backends"
 
     def whisper():

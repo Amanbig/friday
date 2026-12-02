@@ -12,7 +12,6 @@ import time
 from typing import Callable
 
 import numpy as np
-import sounddevice as sd
 
 from friday.core import audio as audio_devices, errors, events
 from friday.core.commands import is_stop
@@ -150,7 +149,7 @@ class VoiceInput:
         while not self._audio.empty():  # drop audio from a previous device
             self._audio.get_nowait()
         self._last_audio = time.monotonic()
-        with sd.InputStream(
+        with _sounddevice().InputStream(
             samplerate=SAMPLE_RATE, channels=1, dtype="float32",
             blocksize=BLOCK, device=audio_devices.resolve(self.device, "input"), callback=self._callback,
         ):
@@ -231,3 +230,12 @@ class VoiceInput:
         events.bus.publish("transcript", command)
         events.bus.publish("state", events.IDLE)
         self.on_command(command)
+
+
+def _sounddevice():
+    """The audio library, loaded on first use. Loading it starts PortAudio, which fails on a machine without a
+    working sound system; importing it at the top would stop Friday from starting at all. Here the failure
+    becomes an error in the HUD, and typing still works."""
+    import sounddevice
+
+    return sounddevice

@@ -83,13 +83,11 @@ def describe(exc: BaseException) -> str:
         if isinstance(exc, openai.APIStatusError):
             said = f": {reason[:160]}" if reason and reason != f"Error code: {exc.status_code}" else ""
             return f"The language model returned an error ({exc.status_code}){said}"
-    try:
-        import sounddevice
-
-        if isinstance(exc, sounddevice.PortAudioError):
-            return "I can't use the audio device. Check your microphone and speakers."
-    except ImportError:  # pragma: no cover
-        pass
+    sounddevice = sys.modules.get("sounddevice")  # never import it here: that can fail too (no sound system)
+    if sounddevice is not None and isinstance(exc, getattr(sounddevice, "PortAudioError", ())):
+        return "I can't use the audio device. Check your microphone and speakers."
+    if "PortAudio" in str(exc):
+        return f"The audio system isn't working ({str(exc)[:120]}). Typing still works."
     if isinstance(exc, FileNotFoundError):
         return str(exc)
     return f"Something went wrong ({type(exc).__name__}). Details are in the log."

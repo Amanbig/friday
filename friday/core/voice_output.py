@@ -7,7 +7,6 @@ import threading
 import time
 
 import numpy as np
-import sounddevice as sd
 
 from friday import assets
 from friday.core import audio as audio_devices, errors, events, tts_engines
@@ -138,7 +137,7 @@ class VoiceOutput:
         engine = self._load()
         events.bus.publish("transcript", text)  # replaces any download progress shown while loading
         self._busy_since = time.monotonic()
-        with sd.OutputStream(
+        with _sounddevice().OutputStream(
             samplerate=engine.sample_rate, channels=1, dtype="int16",
             device=audio_devices.resolve(self.device, "output"),
         ) as out:
@@ -165,3 +164,12 @@ def _quiet_abort(stream) -> None:
         stream.abort(ignore_errors=True)
     except Exception:
         pass
+
+
+def _sounddevice():
+    """The audio library, loaded on first use. Loading it starts PortAudio, which fails on a machine without a
+    working sound system; importing it at the top would stop Friday from starting at all. Here the failure
+    becomes an error in the HUD, and typing still works."""
+    import sounddevice
+
+    return sounddevice
