@@ -274,3 +274,28 @@ def test_address_is_used_in_the_prompt_and_validated(isolated_home):
     brain = Brain(cfg, ToolRegistry(), client=object(), memory=mem, skills=SkillStore(mem))
     assert "Address the user as Boss" in brain._system_prompt() and "{address_as}" not in brain._system_prompt()
     assert not settings.save({"address_as": "{evil}"})[0]
+
+
+def test_downloads_are_checksummed(isolated_home):
+    import hashlib
+
+    src = isolated_home / "src.bin"
+    src.write_bytes(b"x" * 200_000)
+    target = isolated_home / "dl" / "file.bin"
+    assets.download(src.as_uri(), target, "test", sha256=hashlib.sha256(src.read_bytes()).hexdigest(), progress=lambda m: None)
+    assert target.read_bytes() == src.read_bytes()
+    with pytest.raises(OSError, match="checksum"):
+        assets.download(src.as_uri(), isolated_home / "dl" / "bad.bin", "test", sha256="0" * 64, progress=lambda m: None)
+    assert not list((isolated_home / "dl").glob("bad.bin*"))  # no half-written file left behind
+
+
+def test_voice_engine_settings(isolated_home):
+    from friday.core import tts_engines
+
+    assert not settings.save({"tts_engine": "espeak"})[0]
+    assert not settings.save({"kokoro_voice": "zz_nobody"})[0]
+    ok, message = settings.save({"tts_engine": "kokoro", "kokoro_voice": "bf_isabella"})
+    assert ok and "downloads in the background" in message
+    assert config.voice_settings()["tts_engine"] == "kokoro"
+    assert tts_engines.DEFAULT_KOKORO_VOICE in tts_engines.KOKORO_VOICES
+    assert all(v[:3] in ("af_", "am_", "bf_", "bm_") for v in tts_engines.KOKORO_VOICES)  # English only

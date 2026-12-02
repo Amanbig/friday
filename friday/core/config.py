@@ -95,6 +95,8 @@ VOICE_DEFAULTS = {
     "wake_words": ["friday", "fry day", "fri day"],
     "speak_replies": True,
     "tts_speed": 1.0,            # 1.0 = normal
+    "tts_engine": "piper",       # piper (fast, small) | kokoro (more natural, ~350 MB)
+    "kokoro_voice": "bf_emma",   # used when tts_engine = "kokoro"
     "address_as": "sir",         # how Friday greets you; empty = no name
     "input_device": "",          # microphone name; empty = system default
     "output_device": "",         # speaker name; empty = system default

@@ -12,3 +12,8 @@ _tools/
 *.deb
 *.rpm
 *.dmg
+
+# scratch folders and files from local testing
+/_*/
+/_*.py
+/_*.png

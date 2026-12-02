@@ -259,7 +259,16 @@ To use other folders, set `FRIDAY_CONFIG_DIR` and `FRIDAY_DATA_DIR`. The table b
 
 The defaults for a new install live in `friday/default_config.toml`. If you delete `~/.config/friday/config.toml`, Friday recreates it from that file.
 
-**Change the voice.** Friday's default voice is female (`en_GB-jenny_dioco-medium`). Settings > Voice. Pick one from the list or type any Piper voice id from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (for example `en_US-lessac-medium`). If it isn't installed, Friday downloads it in the background when you save and keeps the current voice until the download works.
+**Choose the voice engine.** Settings > Voice > Voice engine.
+
+| Engine | Sound | Cost |
+|---|---|---|
+| Piper (default) | Clear, a little robotic | 63 MB per voice, very fast on any CPU |
+| [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-ONNX) | More natural rhythm and intonation | One 354 MB download, roughly 10x more CPU than Piper (still faster than real time on a modest 8-core CPU) |
+
+Kokoro does not laugh, sigh or act out emotions. Models that do (Orpheus, Dia, Chatterbox) need a strong GPU. Kokoro's default voice is `bf_emma` (British female). The `bf_`/`af_` voices are British/American female and `bm_`/`am_` are male. The download is checked against a fixed checksum, and if Kokoro can't load (offline on first use, for example) Friday falls back to Piper and tells you.
+
+**Change the voice.** Friday's default Piper voice is female (`en_GB-jenny_dioco-medium`). Settings > Voice. Pick one from the list or type any Piper voice id from [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices) (for example `en_US-lessac-medium`). If it isn't installed, Friday downloads it in the background when you save and keeps the current voice until the download works.
 
 **Change the speech recognition model.** Settings > Voice. `base.en` (the default) is fast and English only. `small.en` hears better but is slower on a CPU. Models without `.en` support other languages when Language is set to `auto`. A new model downloads the first time you speak after saving.
 

@@ -68,6 +68,23 @@ def run() -> int:
 
         return "engine + espeak data present"
 
+    def kokoro():
+        import espeakng_loader
+        import kokoro_onnx  # noqa: F401
+
+        assert Path(espeakng_loader.get_library_path()).exists(), "espeak-ng library missing from the bundle"
+        assert Path(espeakng_loader.get_data_path()).is_dir(), "espeak-ng data missing from the bundle"
+        from friday import assets
+
+        if not assets.kokoro_installed():
+            return "engine present (voice model downloads when selected)"
+        from friday.core import tts_engines
+
+        engine = tts_engines.load("kokoro", tts_engines.DEFAULT_KOKORO_VOICE)
+        audio = next(engine.synth("Systems check.", 1.0))
+        assert len(audio) > engine.sample_rate // 4, "Kokoro produced no audio"
+        return f"synthesized {len(audio) / engine.sample_rate:.1f}s of speech"
+
     def onnx():
         import onnxruntime
 
@@ -126,6 +143,7 @@ def run() -> int:
     check("audio library (PortAudio)", portaudio)
     check("speech recognition (faster-whisper)", whisper)
     check("speech output (Piper)", piper)
+    check("speech output (Kokoro)", kokoro)
     check("ONNX runtime", onnx)
     check("CTranslate2", ctranslate)
     check("HUD (Qt Quick)", hud)

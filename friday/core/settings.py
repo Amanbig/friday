@@ -13,7 +13,7 @@ from pathlib import Path
 import tomlkit
 
 from friday import assets, autostart
-from friday.core import audio, config, paths
+from friday.core import audio, config, paths, tts_engines
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -60,6 +60,11 @@ def get_state() -> dict:
         "wake_words": list(voice["wake_words"]),
         "speak_replies": bool(voice["speak_replies"]),
         "tts_speed": float(voice["tts_speed"]),
+        "tts_engine": voice["tts_engine"],
+        "kokoro_voice": voice["kokoro_voice"],
+        "kokoro_voices": tts_engines.KOKORO_VOICES,
+        "kokoro_installed": assets.kokoro_installed(),
+        "kokoro_download_mb": assets.KOKORO_DOWNLOAD_MB,
         "address_as": str(voice["address_as"]),
         "input_device": voice["input_device"],
         "output_device": voice["output_device"],
@@ -198,6 +203,12 @@ def save(values: dict) -> tuple[bool, str]:
         return False, "Language must be 'en' or 'auto'."
     if stt_model.endswith(".en") and stt_language != "en":
         return False, f"{stt_model} only understands English. Pick a model without '.en' for auto language."
+    tts_engine = str(values.get("tts_engine", current["tts_engine"])).strip()
+    if tts_engine not in tts_engines.ENGINES:
+        return False, "Voice engine must be piper or kokoro."
+    kokoro_voice = str(values.get("kokoro_voice", current["kokoro_voice"])).strip()
+    if kokoro_voice not in tts_engines.KOKORO_VOICES:
+        return False, f"'{kokoro_voice}' isn't a Kokoro voice."
     tts_voice = str(values.get("tts_voice", current["tts_voice"])).strip()
     if not assets.VOICE_ID_RE.match(tts_voice):
         return False, "Voice must be a Piper voice id, like en_GB-jenny_dioco-medium."
@@ -241,6 +252,7 @@ def save(values: dict) -> tuple[bool, str]:
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak
     voice["tts_speed"] = speed
+    voice["tts_engine"], voice["kokoro_voice"] = tts_engine, kokoro_voice
     voice["address_as"] = address_as
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     _write_atomic(path, tomlkit.dumps(doc))
@@ -255,7 +267,10 @@ def save(values: dict) -> tuple[bool, str]:
             notes.append(f"I couldn't change the start-at-login setting: {exc}.")
     if stt_model != current["stt_model"]:
         notes.append("The new speech model loads the next time you speak (it downloads on first use).")
-    if tts_voice != current["tts_voice"] and tts_voice not in current["installed_voices"]:
+    if tts_engine == "kokoro" and not current["kokoro_installed"]:
+        notes.append(f"Kokoro downloads in the background (about {assets.KOKORO_DOWNLOAD_MB} MB, once). "
+                     "Friday keeps her current voice until it's ready.")
+    elif tts_engine == "piper" and tts_voice != current["tts_voice"] and tts_voice not in current["installed_voices"]:
         notes.append("The new voice downloads in the background.")
     overridden = [v for v in ("FRIDAY_PROVIDER", "FRIDAY_MODEL", "FRIDAY_VISION_MODEL") if os.environ.get(v)]
     if overridden:

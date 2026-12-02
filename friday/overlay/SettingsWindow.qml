@@ -59,6 +59,9 @@ ApplicationWindow {
         wakeField.text = info.wake_words.join(", ")
         speakSwitch.checked = info.speak_replies
         speedSlider.value = info.tts_speed
+        engineBox.currentIndex = info.tts_engine === "kokoro" ? 1 : 0
+        kokoroBox.model = info.kokoro_voices
+        kokoroBox.currentIndex = indexOr0(info.kokoro_voices, info.kokoro_voice)
         addressField.text = info.address_as
         inBox.model = deviceModel(info.input_devices, info.input_device)
         inBox.currentIndex = info.input_device === "" ? 0 : inBox.model.indexOf(info.input_device)
@@ -168,13 +171,37 @@ ApplicationWindow {
             // ---- Voice (what Friday says and how) ----
             ColumnLayout {
                 spacing: 4
-                FieldLabel { text: "Friday's voice (Piper voice id)" }
-                ComboBox { id: voiceBox; objectName: "voiceBox"; Layout.fillWidth: true; editable: true }
+                FieldLabel { text: "Voice engine" }
+                ComboBox {
+                    id: engineBox
+                    objectName: "engineBox"
+                    Layout.fillWidth: true
+                    model: ["Piper: fast and small", "Kokoro: more natural, slower (about " + (info.kokoro_download_mb || 350) + " MB, once)"]
+                }
                 Hint {
+                    text: engineBox.currentIndex === 1
+                          ? "Kokoro sounds more natural but needs more CPU. It does not laugh or act out emotions. "
+                            + (info.kokoro_installed ? "Installed." : "It downloads when you save; Friday keeps her current voice until then.")
+                          : "Piper starts instantly and runs on any machine."
+                }
+
+                FieldLabel { text: engineBox.currentIndex === 1 ? "Kokoro voice" : "Piper voice (voice id)" }
+                ComboBox {
+                    id: kokoroBox
+                    objectName: "kokoroBox"
+                    Layout.fillWidth: true
+                    visible: engineBox.currentIndex === 1
+                }
+                Hint {
+                    visible: engineBox.currentIndex === 1
+                    text: "bf = British female, af = American female, bm / am = male. bf_emma is the default."
+                }
+                ComboBox { id: voiceBox; objectName: "voiceBox"; Layout.fillWidth: true; editable: true; visible: engineBox.currentIndex === 0 }
+                Hint {
+                    visible: engineBox.currentIndex === 0
                     text: "Installed: " + (info.installed_voices && info.installed_voices.length ? info.installed_voices.join(", ") : "none yet")
                           + ". Others download when you save.\nFemale: en_GB-jenny_dioco-medium (default), en_GB-alba-medium, en_US-amy-medium, en_US-lessac-medium."
                           + "\nMale: en_GB-alan-medium, en_GB-northern_english_male-medium, en_US-ryan-medium, en_US-joe-medium."
-                          + "\nMore at huggingface.co/rhasspy/piper-voices."
                 }
                 FieldLabel { text: "Speech speed: " + speedSlider.value.toFixed(2) + "x" }
                 Slider { id: speedSlider; objectName: "speedSlider"; Layout.fillWidth: true; from: 0.6; to: 1.6; stepSize: 0.05 }
@@ -303,6 +330,8 @@ ApplicationWindow {
                         wake_words: wakeField.text,
                         speak_replies: speakSwitch.checked,
                         tts_speed: speedSlider.value,
+                        tts_engine: engineBox.currentIndex === 1 ? "kokoro" : "piper",
+                        kokoro_voice: kokoroBox.currentText,
                         address_as: addressField.text,
                         input_device: deviceValue(inBox),
                         output_device: deviceValue(outBox),

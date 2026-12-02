@@ -32,7 +32,7 @@ class Assistant:
         self.tts = None
         self.voice_input = None
         self._speak_replies = True
-        self._voice_id = None
+        self._voice_key = None  # (engine, voice) currently in use
         hotkey.start()
 
         voice = config.voice_settings()
@@ -41,9 +41,8 @@ class Assistant:
         else:
             from friday.core.voice_output import VoiceOutput
 
-            self.tts = VoiceOutput(
-                assets.voice_path(voice["tts_voice"]), device=voice["output_device"], speed=float(voice["tts_speed"]))
-            self._voice_id = voice["tts_voice"]
+            self._voice_key = self._wanted_voice(voice)
+            self.tts = VoiceOutput(*self._voice_key, device=voice["output_device"], speed=float(voice["tts_speed"]))
             confirmation.set_speaker(self.tts.say)
 
         if listen:
@@ -94,16 +93,29 @@ class Assistant:
             self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"], voice["input_device"])
         if self.tts:
             self.tts.configure(voice["output_device"], float(voice["tts_speed"]))
-        wanted = voice["tts_voice"]
-        if self.tts and wanted != self._voice_id:
-            try:
-                if not assets.voice_path(wanted).exists():
-                    events.bus.publish("transcript", f"Downloading voice {wanted}...")
-                    assets.ensure_voice(wanted)
-                self.tts.set_voice(assets.voice_path(wanted))
-                self._voice_id = wanted
-            except Exception as exc:  # offline or unknown voice: keep the current one
-                errors.report("voice download", exc)
+        wanted = self._wanted_voice(voice)
+        if self.tts and wanted != self._voice_key:
+            # Download in the background so Settings stays responsive; switch once the files are there.
+            threading.Thread(target=self._switch_voice, args=wanted, daemon=True, name="voice-download").start()
+
+    @staticmethod
+    def _wanted_voice(voice: dict) -> tuple[str, str]:
+        if voice["tts_engine"] == "kokoro":
+            return "kokoro", voice["kokoro_voice"]
+        return "piper", voice["tts_voice"]
+
+    def _switch_voice(self, engine: str, voice: str) -> None:
+        try:
+            if engine == "kokoro":
+                assets.ensure_kokoro()
+            else:
+                assets.ensure_voice(voice)
+        except Exception as exc:  # offline or unknown voice: keep the current one
+            errors.report("voice download", exc)
+            return
+        self.tts.set_voice(engine, voice)
+        self._voice_key = (engine, voice)
+        events.bus.publish("transcript", "New voice ready.")
 
     def _on_settings_saved(self) -> None:
         hotkey.restart()
