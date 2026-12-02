@@ -82,13 +82,47 @@ ApplicationWindow {
     function fill(name) {
         var p = info.providers[name]
         if (!p) return
-        modelField.text = p.model
-        visionField.text = p.vision_model
+        setChoices(modelBox, [], p.model)
+        setChoices(visionBox, [], p.vision_model)
+        modelStatus.text = ""
         keyField.text = ""
         keyLabel.text = p.api_key_env !== "" ? "API key  (" + p.api_key_env + ")" : "API key"
         keyField.enabled = p.api_key_env !== ""
         keyField.placeholderText = p.api_key_env === "" ? "Not needed for this provider"
             : (p.has_key ? "Saved. Leave blank to keep it." : "Paste your API key")
+        if (p.api_key_env === "" || p.has_key) loadModels()   // no key yet: wait for the user to paste one
+    }
+
+    // An editable combo box: offer `choices`, keep `value` (which may not be in the list) as the text.
+    function setChoices(box, choices, value) {
+        var list = choices.slice()
+        if (value !== "" && list.indexOf(value) < 0) list.unshift(value)
+        box.model = list
+        box.currentIndex = list.indexOf(value)
+        box.editText = value
+    }
+
+    function loadModels() {
+        modelStatus.color = "#5f7fa3"
+        modelStatus.text = "Loading models from " + providerBox.currentText + "..."
+        bridge.fetchModels(providerBox.currentText, keyField.text)
+    }
+
+    Connections {
+        target: bridge
+        function onModelsFetched(provider, models, error) {
+            if (provider !== providerBox.currentText) return   // the user switched provider meanwhile
+            if (error !== "") {
+                modelStatus.color = "#ff8a8a"
+                modelStatus.text = "Couldn't load models: " + error + " You can still type a model name."
+                return
+            }
+            var model = modelBox.editText, vision = visionBox.editText
+            setChoices(modelBox, models, model)
+            setChoices(visionBox, [""].concat(models), vision)
+            modelStatus.color = "#7dff9b"
+            modelStatus.text = models.length + " models available. Pick one or type a name."
+        }
     }
 
     component FieldLabel: Label {
@@ -153,13 +187,40 @@ ApplicationWindow {
                 FieldLabel { text: "Language model provider" }
                 ComboBox {
                     id: providerBox
+                    objectName: "providerBox"
                     Layout.fillWidth: true
                     onActivated: root.fill(currentText)
                 }
                 FieldLabel { text: "Model" }
-                Field { id: modelField; objectName: "modelField" }
+                RowLayout {
+                    Layout.fillWidth: true
+                    ComboBox {
+                        id: modelBox
+                        objectName: "modelBox"
+                        Layout.fillWidth: true
+                        editable: true
+                    }
+                    Button {
+                        objectName: "loadModelsButton"
+                        text: "Load models"
+                        onClicked: root.loadModels()
+                    }
+                }
+                Label {
+                    id: modelStatus
+                    objectName: "modelStatus"
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    font.pixelSize: 11
+                    color: "#5f7fa3"
+                }
                 FieldLabel { text: "Vision model (reads your screen; leave empty to turn this off)" }
-                Field { id: visionField; objectName: "visionField" }
+                ComboBox {
+                    id: visionBox
+                    objectName: "visionBox"
+                    Layout.fillWidth: true
+                    editable: true
+                }
                 FieldLabel { id: keyLabel; text: "API key" }
                 Field { id: keyField; objectName: "keyField"; echoMode: TextInput.Password }
                 FieldLabel { text: "Max steps per request" }
@@ -320,8 +381,8 @@ ApplicationWindow {
                 onClicked: {
                     var values = {
                         provider: providerBox.currentText,
-                        model: modelField.text,
-                        vision_model: visionField.text,
+                        model: modelBox.editText,
+                        vision_model: visionBox.editText,
                         api_key: keyField.text,
                         max_tool_rounds: roundsBox.value,
                         stt_model: sttBox.currentText,

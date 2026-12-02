@@ -27,13 +27,42 @@ class LLMConfig:
 
 
 def ensure_user_files() -> None:
-    """Create config.toml and .env from the packaged templates on first run."""
+    """Create config.toml and .env from the packaged templates on first run, and add new providers later."""
     for target, template in ((paths.config_file(), DEFAULT_CONFIG), (paths.env_file(), DEFAULT_ENV)):
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(template, target)
             if target.name == ".env":
                 target.chmod(0o600)  # holds API keys
+    _add_new_providers()
+
+
+_checked_providers = False
+
+
+def _add_new_providers() -> None:
+    """Providers added in a newer version appear in the user's config. Only missing sections are added."""
+    global _checked_providers
+    if _checked_providers:
+        return
+    _checked_providers = True
+    try:
+        import tomlkit
+
+        path = paths.config_file()
+        doc = tomlkit.parse(path.read_text())
+        defaults = tomlkit.parse(DEFAULT_CONFIG.read_text())
+        mine = doc.setdefault("providers", tomlkit.table(is_super_table=True))
+        missing = [name for name in defaults["providers"] if name not in mine]
+        if not missing:
+            return
+        for name in missing:
+            mine[name] = defaults["providers"][name]
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(tomlkit.dumps(doc))
+        tmp.replace(path)
+    except Exception:  # a hand-edited file we can't parse: leave it alone, read_config will report it
+        pass
 
 
 def load_env() -> None:

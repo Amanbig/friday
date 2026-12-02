@@ -15,6 +15,7 @@ class Bridge(QObject):
     openSettingsRequested = Signal()
     textBarModeChanged = Signal()
     toggleTextBarRequested = Signal()
+    modelsFetched = Signal(str, list, str)  # provider, model ids, error message ('' if fine)
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
     _stateIn = Signal(str)
     _levelIn = Signal(float)
@@ -129,6 +130,23 @@ class Bridge(QObject):
                 self.textBarModeChanged.emit()
             events.bus.publish("settings_saved", None)
         return {"ok": ok, "message": message}
+
+    @Slot(str, str)
+    def fetchModels(self, provider: str, api_key: str) -> None:
+        """Ask the provider for its models in the background; the answer arrives as modelsFetched."""
+        import threading
+
+        def work() -> None:
+            try:
+                models, error = settings.list_models(provider, api_key), ""
+            except Exception as exc:
+                from friday.core import errors
+
+                models = []
+                error = str(exc) if isinstance(exc, ValueError) else errors.describe(exc)
+            self.modelsFetched.emit(provider, models, error)  # queued to the GUI thread by Qt
+
+        threading.Thread(target=work, daemon=True, name="list-models").start()
 
     @Slot()
     def openConfigFolder(self) -> None:

@@ -81,6 +81,34 @@ def get_state() -> dict:
     }
 
 
+# Model ids that are clearly not chat models (embeddings, speech, images, moderation...).
+_NOT_CHAT = re.compile(r"embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image|rerank|guard|davinci|babbage|ocr", re.I)
+
+
+def list_models(provider: str, api_key: str = "") -> list[str]:
+    """Ask a provider which models it offers (the OpenAI-style GET /models). Raises on network or auth errors.
+
+    `api_key` is the key typed in Settings; if empty, the saved key is used.
+    """
+    from openai import OpenAI
+
+    config.load_env()
+    p = config.read_config().get("providers", {}).get(provider)
+    if p is None:
+        raise ValueError(f"Unknown provider '{provider}'.")
+    key_env = p.get("api_key_env", "")
+    key = api_key.strip() or (os.environ.get(key_env, "") if key_env else "not-needed")
+    if not key:
+        raise ValueError(f"Enter the {provider} API key first.")
+    client = OpenAI(base_url=p["base_url"], api_key=key, timeout=20, max_retries=0)
+    ids = set()
+    for model in client.models.list():
+        mid = str(model.id).removeprefix("models/")  # Gemini prefixes ids with "models/"
+        if mid and not _NOT_CHAT.search(mid):
+            ids.add(mid)
+    return sorted(ids, key=str.lower)
+
+
 def _validate_hotkey(combo: str) -> str | None:
     if not combo:
         return None  # blank turns the shortcut off

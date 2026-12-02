@@ -3,7 +3,7 @@
 # Every provider speaks the OpenAI-compatible chat API.
 
 [llm]
-provider = "ollama"   # ollama | openai | groq | openrouter | gemini
+provider = "ollama"   # ollama | lmstudio | openai | groq | openrouter | gemini | mistral | deepseek
 max_tool_rounds = 8
 # system_prompt = """..."""   # leave unset to use the built-in prompt (editable in Settings)
 
@@ -57,3 +57,21 @@ base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
 model = "gemini-2.0-flash"
 vision_model = "gemini-2.0-flash"
 api_key_env = "GEMINI_API_KEY"
+
+[providers.mistral]
+base_url = "https://api.mistral.ai/v1"
+model = "mistral-small-latest"
+vision_model = "mistral-small-latest"
+api_key_env = "MISTRAL_API_KEY"
+
+[providers.deepseek]
+base_url = "https://api.deepseek.com/v1"
+model = "deepseek-chat"
+vision_model = ""             # DeepSeek's chat models don't read images
+api_key_env = "DEEPSEEK_API_KEY"
+
+[providers.lmstudio]          # local, no key needed: load a model in LM Studio and start its server
+base_url = "http://localhost:1234/v1"
+model = ""                    # pick from the list in Settings once LM Studio is running
+vision_model = ""
+api_key_env = ""

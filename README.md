@@ -101,7 +101,14 @@ Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its ke
 | `openai` | Paid | Key from platform.openai.com |
 | `openrouter` | Paid, many models | Key from openrouter.ai |
 | `gemini` | Free tier | Key from Google AI Studio |
+| `mistral` | Free tier, paid | Key from console.mistral.ai |
+| `deepseek` | Paid, cheap | Key from platform.deepseek.com. No screen reading. |
+| `lmstudio` | Free, local | Install [LM Studio](https://lmstudio.ai), download a model, start its local server. No key. |
 | `ollama` | Free, local | Install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` and `ollama pull moondream` (screen reading). No key. |
+
+**Picking a model.** In Settings > General, Friday asks the provider which models your key can use and lists them in the Model and Vision model dropdowns. This happens when you open Settings or switch provider (if a key is saved), or when you press **Load models** after pasting a new key. Embedding, speech and image-only models are left out. You can still type any model name. Model names change often, so this list is the most reliable source. If a default in `config.toml` stops working, pick a current one here.
+
+New providers added in later versions appear in your existing config automatically. Friday only adds missing sections and never changes your own settings.
 
 Changes in Settings apply immediately, with no restart. To switch for one run only:
 

@@ -299,3 +299,50 @@ def test_voice_engine_settings(isolated_home):
     assert config.voice_settings()["tts_engine"] == "kokoro"
     assert tts_engines.DEFAULT_KOKORO_VOICE in tts_engines.KOKORO_VOICES
     assert all(v[:3] in ("af_", "am_", "bf_", "bm_") for v in tts_engines.KOKORO_VOICES)  # English only
+
+
+def test_new_providers_are_added_to_an_old_config(isolated_home):
+    config.ensure_user_files()
+    text = paths.config_file().read_text()
+    paths.config_file().write_text(text[: text.index("[providers.mistral]")].replace(
+        'model = "gpt-4o-mini"', 'model = "mine"  # note', 1))
+    config._checked_providers = False
+    config.ensure_user_files()
+    cfg = config.read_config()
+    assert {"mistral", "deepseek", "lmstudio"} <= set(cfg["providers"])
+    assert cfg["providers"]["openai"]["model"] == "mine"  # user's own edits are kept
+    assert "# note" in paths.config_file().read_text()
+
+
+def test_list_models_from_an_openai_style_server(isolated_home):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            ok = self.headers.get("Authorization") == "Bearer k"
+            self.send_response(200 if ok else 401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            ids = ["b-model", "models/a-model", "text-embed-3", "whisper-1"]
+            body = {"object": "list", "data": [{"id": i, "object": "model", "created": 0, "owned_by": "x"} for i in ids]}
+            self.wfile.write(json.dumps(body if ok else {"error": {"message": "no"}}).encode())
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        config.ensure_user_files()
+        with open(paths.config_file(), "a") as f:
+            f.write(f'\n[providers.local]\nbase_url = "http://127.0.0.1:{server.server_address[1]}/v1"\n'
+                    'model = "a"\nvision_model = ""\napi_key_env = "LOCAL_KEY"\n')
+        assert settings.list_models("local", "k") == ["a-model", "b-model"]  # sorted, prefix stripped, non-chat dropped
+        with pytest.raises(ValueError, match="API key"):
+            settings.list_models("local")
+        with pytest.raises(Exception) as err:
+            settings.list_models("local", "wrong")
+        assert "rejected" in errors.describe(err.value)
+    finally:
+        server.shutdown()
