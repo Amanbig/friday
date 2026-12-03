@@ -119,3 +119,6 @@ jobs:
           name: friday-${{ inputs.name }}
           path: out/*
           if-no-files-found: error
+          # The release copies these to the release page in the same run, so they're only needed briefly. Kept a
+          # week so test builds can be downloaded; on a private repo they count against the 500 MB storage.
+          retention-days: 7
