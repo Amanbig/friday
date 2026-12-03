@@ -4,7 +4,7 @@ Every version's notes are in [`release_notes/`](release_notes/), one file per ve
 
 | Version | Date | Highlights |
 |---|---|---|
-| [v0.1.0](release_notes/v0.1.0.md) | unreleased | First release: voice control, 40 tools, any LLM provider, personalities, HUD and Settings |
+| [v0.1.0](release_notes/v0.1.0.md) | 2026-12-03 | First release: voice control, 40 tools, any LLM provider, personalities, HUD and Settings |
 
 ## Making a release
 
