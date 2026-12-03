@@ -54,6 +54,14 @@ jobs:
       - name: Build the app (PyInstaller)
         run: uv run pyinstaller packaging/friday.spec --noconfirm --distpath dist --workpath build
 
+      # A Linux build runs only on systems with a glibc at least as new as the build machine's, because PyInstaller
+      # copies some of its system libraries. Linux builds on ubuntu-24.04 (glibc 2.39): Ubuntu 24.04+, Mint 22+,
+      # Debian 13, Fedora 40+. Using ubuntu-latest once produced a build needing glibc 2.43, which wouldn't start on
+      # most systems; this step stops that from shipping again.
+      - name: Check the oldest Linux it can run on (glibc)
+        if: runner.os == 'Linux'
+        run: python3 packaging/check_glibc.py dist/Friday --max 2.39
+
       # Run the packaged app's built-in self-test: Qt/QML, audio, speech and voice engines, the tool sandbox.
       - name: Self-test the packaged app (Linux)
         if: runner.os == 'Linux'

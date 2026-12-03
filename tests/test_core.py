@@ -934,3 +934,18 @@ def test_workflow_actions_use_tags_that_exist():
     uses = {m for f in workflows for m in re.findall(r"uses: (\S+)", f.read_text(encoding="utf-8"))}
     setup_uv = [u for u in uses if u.startswith("astral-sh/setup-uv")]
     assert setup_uv and all(re.fullmatch(r"astral-sh/setup-uv@v\d+\.\d+\.\d+", u) for u in setup_uv)
+
+
+def test_glibc_check_reads_real_binaries():
+    import importlib.util
+    from pathlib import Path
+
+    if sys.platform != "linux":
+        pytest.skip("Linux binaries only")
+    path = Path(__file__).resolve().parents[1] / "packaging" / "check_glibc.py"
+    spec = importlib.util.spec_from_file_location("check_glibc", path)
+    check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(check)
+    version = check.needed(Path(sys.executable).resolve())
+    assert version is None or version >= (2, 2)  # a static Python has no glibc symbols at all
+    assert check.needed(path) is None  # not an ELF file

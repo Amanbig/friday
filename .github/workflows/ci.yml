@@ -22,7 +22,7 @@ jobs:
       matrix:
         # macOS on Intel: GitHub's arm64 Mac machines are sometimes unavailable for hours, which would leave a pull
         # request's checks hanging. Apple-silicon builds are still made and self-tested by the release workflow.
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-24.04, windows-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v7
         with:

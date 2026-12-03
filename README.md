@@ -92,7 +92,7 @@ Settings > Privacy & Security > Accessibility and Input Monitoring. **Windows:**
 
 | Need | Notes |
 |---|---|
-| Linux (X11), Windows 10/11 or macOS 12+ | On Linux, check with `echo $XDG_SESSION_TYPE`. Wayland is not supported (see [Known limits](#known-limits)). |
+| Linux (X11), Windows 10/11 or macOS 12+ | The Linux packages need Ubuntu 24.04+, Linux Mint 22+, Debian 13+, Fedora 40+ or another system with glibc 2.39+ (check with `ldd --version`); on older ones, [run from source](#run-from-source). On Linux, check `echo $XDG_SESSION_TYPE` too: Wayland is not supported (see [Known limits](#known-limits)). |
 | [uv](https://docs.astral.sh/uv/) | Manages Python and packages. It installs Python 3.11+ for you if needed. |
 | PortAudio (Linux only) | `sudo apt install libportaudio2`. The .deb and .rpm pull it in for you. Windows and macOS include it. |
 | A microphone and speakers | Friday uses your system default devices. |
@@ -529,6 +529,7 @@ release_notes/              one notes file per version, shown on its GitHub Rele
 
 ## Known limits
 
+- **Linux packages need a recent system** (glibc 2.39+: Ubuntu 24.04, Mint 22, Debian 13, Fedora 40 or newer). On older ones such as Ubuntu 22.04 or Debian 12, run from source.
 - **Linux needs X11.** The global shortcuts and the always-on-top overlay depend on it. Wayland is not supported.
 - **Windows and macOS builds are new.** The code runs there and the test suite runs on both in CI, but the author has only run Friday on Linux. Expect rough edges, especially the volume control on Windows and the microphone/accessibility permissions on macOS. Please report them.
 - **Packaged builds have a smaller tool toolbox.** Tools Friday writes for itself can use Python's standard library and the libraries bundled with the app (numpy, Pillow, psutil, mss...), but not packages you install separately. Running from source has no such limit.

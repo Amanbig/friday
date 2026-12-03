@@ -22,7 +22,18 @@ datas = [
     (str(ROOT / "LICENSE"), "."),  # the GPL requires the licence text to travel with the program
 ]
 binaries = []
-hiddenimports = collect_submodules("friday") + collect_submodules("pynput") + collect_submodules("openai")
+hiddenimports = collect_submodules("friday") + collect_submodules("openai")
+# pynput picks its backend at run time. collect_submodules() finds modules by importing them, and the X11 backend
+# can't be imported on a build machine without a display, so it was silently left out ("No module named
+# 'pynput.keyboard._xorg'"). Name each platform's backend explicitly instead.
+hiddenimports += ["pynput", "pynput.keyboard", "pynput.mouse", "pynput._util"]
+if IS_LINUX:
+    hiddenimports += ["pynput._util.xorg", "pynput._util.xorg_keysyms", "pynput.keyboard._xorg", "pynput.mouse._xorg"]
+    hiddenimports += collect_submodules("Xlib")
+elif IS_WIN:
+    hiddenimports += ["pynput._util.win32", "pynput._util.win32_vks", "pynput.keyboard._win32", "pynput.mouse._win32"]
+elif IS_MAC:
+    hiddenimports += ["pynput._util.darwin", "pynput._util.darwin_vks", "pynput.keyboard._darwin", "pynput.mouse._darwin"]
 
 # Packages that ship data files or native libraries PyInstaller can't discover by itself
 # (Whisper's VAD model, Piper's espeak data, ONNX / CTranslate2 runtimes, PortAudio on Windows/macOS).
