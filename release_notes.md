@@ -4,7 +4,7 @@ Every version's notes are in [`release_notes/`](release_notes/), one file per ve
 
 | Version | Date | Highlights |
 |---|---|---|
-| [v0.2.0](release_notes/v0.2.0.md) | unreleased | Interrupt Friday by saying her name; answering a question stops it |
+| [v0.2.0](release_notes/v0.2.0.md) | 2026-12-03 | Interrupt Friday by saying her name; answering a question stops it |
 | [v0.1.1](release_notes/v0.1.1.md) | 2026-12-03 | Linux packages start on Ubuntu 24.04+ / Debian 13+ / Fedora 40+, hotkeys in Linux packages, smaller downloads |
 | [v0.1.0](release_notes/v0.1.0.md) | 2026-12-03 | First release: voice control, 40 tools, any LLM provider, personalities, HUD and Settings |
 
