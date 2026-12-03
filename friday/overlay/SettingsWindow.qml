@@ -114,6 +114,7 @@ ApplicationWindow {
         outBox.model = deviceModel(info.output_devices, info.output_device)
         outBox.currentIndex = info.output_device === "" ? 0 : outBox.model.indexOf(info.output_device)
         autostartSwitch.checked = info.autostart
+        bargeSwitch.checked = info.barge_in
 
         barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
         barBox.currentIndex = indexOr0(info.text_bar_modes, info.text_bar)
@@ -366,6 +367,12 @@ ApplicationWindow {
                 FieldLabel { text: "Microphone" }
                 ComboBox { id: inBox; objectName: "inBox"; Layout.fillWidth: true }
                 Hint { text: "Changing it reopens the microphone straight away." }
+                Switch { id: bargeSwitch; objectName: "bargeSwitch"; text: "Let me interrupt Friday by saying her name"; Layout.topMargin: 6 }
+                Hint {
+                    text: "While she talks, saying \"Friday\" stops her and she listens, \"stop\" stops everything, and "
+                          + "\"yes\" or \"no\" answers her question. Works best with headphones or the mic away from the "
+                          + "speakers; turn it off if her own voice keeps interrupting her."
+                }
                 FieldLabel { text: "Speech recognition model" }
                 ComboBox { id: sttBox; objectName: "sttBox"; Layout.fillWidth: true }
                 Hint { text: "Bigger models hear better but are slower. 'base.en' is a good start. A model downloads the first time it is used." }
@@ -558,6 +565,7 @@ ApplicationWindow {
                         input_device: deviceValue(inBox),
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,
+                        barge_in: bargeSwitch.checked,
                         text_bar: info.text_bar_modes[barBox.currentIndex],
                         text_bar_hotkey: barKeyField.text,
                         stop_hotkey: stopKeyField.text,

@@ -70,6 +70,7 @@ def get_state() -> dict:
         "kokoro_download_mb": assets.KOKORO_DOWNLOAD_MB,
         "address_as": str(voice["address_as"]),
         "input_device": voice["input_device"],
+        "barge_in": bool(voice["barge_in"]),
         "output_device": voice["output_device"],
         "input_devices": audio.list_devices("input"),
         "output_devices": audio.list_devices("output"),
@@ -351,6 +352,8 @@ def save(values: dict) -> tuple[bool, str]:
         if name and name not in current[f"{kind}_devices"] and name != current[f"{kind}_device"]:
             return False, f"I can't find the {'microphone' if kind == 'input' else 'speaker'} '{name}'."
         devices[kind] = name
+    barge_in = values.get("barge_in", current["barge_in"])
+    barge_in = barge_in if isinstance(barge_in, bool) else str(barge_in).lower() in ("true", "1", "yes")
     want_autostart = values.get("autostart", current["autostart"])
     want_autostart = want_autostart if isinstance(want_autostart, bool) else str(want_autostart).lower() in ("true", "1", "yes")
 
@@ -378,6 +381,7 @@ def save(values: dict) -> tuple[bool, str]:
     voice["tts_engine"], voice["kokoro_voice"] = tts_engine, kokoro_voice
     voice["address_as"] = address_as
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
+    voice["barge_in"] = barge_in
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:
         _set_env_var(key_env, api_key)

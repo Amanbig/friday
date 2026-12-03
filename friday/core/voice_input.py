@@ -24,6 +24,12 @@ END_SILENCE_S = 0.7
 MAX_UTTERANCE_S = 15
 FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
 MIC_SILENT_S = 5.0     # an open mic delivers a block every 30 ms; nothing for this long means it's stuck
+# While Friday talks the mic still listens, but only for her name, "stop", or a yes/no answer.
+BARGE_FACTOR = 2.5         # how much louder than her own voice in the mic you need to be
+MAX_BARGE_UTTERANCE_S = 4  # her name or "stop" is short; longer is probably her own voice
+SPOKEN_MEMORY_S = 20       # how long what she said is remembered for recognising her own echo
+_ANSWER_WORDS = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "no", "nope", "nah", "cancel", "confirm"}
+_WORD = re.compile(r"[a-z']+")
 
 DEFAULT_WAKE_WORDS = ["friday", "fry day", "fri day"]
 
@@ -59,6 +65,7 @@ class VoiceInput:
         model_size: str = "base.en",
         device: str = "",  # device name from Settings; empty = system default
         language: str = "en",
+        barge_in: bool = True,
     ) -> None:
         self.on_command = on_command
         self.model_size = model_size
@@ -66,6 +73,11 @@ class VoiceInput:
         self.device = device
         self._audio: "queue.Queue[np.ndarray]" = queue.Queue()
         self._stop = threading.Event()
+        self.barge_in = barge_in
+        self._spoken: list[tuple[float, str]] = []  # (time, text) Friday said recently
+        self._echo_level = 0.0                     # how loud her own voice is in the mic
+        self._awaiting_command_until = 0.0
+        events.bus.subscribe("speech_text", self._remember_spoken)
         self._restart = threading.Event()  # set to reopen the mic (e.g. after changing the device)
         self._thread: threading.Thread | None = None
         self._model = None
@@ -95,8 +107,11 @@ class VoiceInput:
     def _callback(self, indata, frames, time_info, status) -> None:
         self._audio.put(indata[:, 0].copy())
 
-    def reconfigure(self, model_size: str, language: str, device: str | None = None) -> None:
+    def reconfigure(self, model_size: str, language: str, device: str | None = None,
+                    barge_in: bool | None = None) -> None:
         """Switch speech model, language or microphone. A new model loads on the next utterance."""
+        if barge_in is not None:
+            self.barge_in = barge_in
         if device is not None and device != self.device:
             self.device = device
             self._restart.set()
@@ -156,72 +171,131 @@ class VoiceInput:
             threshold = self._calibrate()
             events.bus.publish("transcript", 'Say "Friday" to wake me.')
             events.bus.publish("state", events.IDLE)
-            awaiting_command_until = 0.0
+            self._awaiting_command_until = 0.0
 
             while not self._stop.is_set() and not self._restart.is_set():
-                utterance = self._record_utterance(threshold)
-                if utterance is None:
+                captured = self._record_utterance(threshold)
+                if captured is None:
                     continue
-                events.bus.publish("state", events.THINKING)
+                utterance, during_speech = captured
+                if not during_speech:
+                    events.bus.publish("state", events.THINKING)
                 text = self._transcribe(utterance)
-                if not text:
-                    events.bus.publish("state", events.IDLE)
-                    continue
-
-                if is_stop(text):
-                    events.bus.publish("stop", None)
-                    events.bus.publish("transcript", "Stopped.")
-                    events.bus.publish("state", events.IDLE)
-                    continue
-
-                if confirmation.offer(text):  # answer to a yes/no question, no wake word needed
-                    events.bus.publish("state", events.IDLE)
-                    continue
-
-                heard, command = extract_command(text)
-                in_followup = time.time() < awaiting_command_until
-                if heard and command:
-                    self._dispatch(command)
-                    awaiting_command_until = 0.0
-                elif heard:
-                    awaiting_command_until = time.time() + FOLLOWUP_WINDOW_S
-                    events.bus.publish("transcript", "Yes?")
-                    events.bus.publish("state", events.LISTENING)
-                elif in_followup:
-                    self._dispatch(text)
-                    awaiting_command_until = 0.0
-                else:
+                if text:
+                    self._handle(text, during_speech)
+                elif not during_speech:
                     events.bus.publish("state", events.IDLE)
 
-    def _record_utterance(self, threshold: float) -> np.ndarray | None:
-        """Block until one full utterance is captured; None if stopped."""
+    # ---- what to do with what was heard --------------------------------------
+    def _handle(self, text: str, during_speech: bool = False) -> None:
+        if during_speech:
+            self._handle_interruption(text)
+            return
+        if is_stop(text):
+            events.bus.publish("stop", None)
+            events.bus.publish("transcript", "Stopped.")
+            events.bus.publish("state", events.IDLE)
+            return
+        if confirmation.offer(text):  # answer to a yes/no question, no wake word needed
+            events.bus.publish("state", events.IDLE)
+            return
+        heard, command = extract_command(text)
+        in_followup = time.time() < self._awaiting_command_until
+        if heard and command:
+            self._dispatch(command)
+            self._awaiting_command_until = 0.0
+        elif heard:
+            self._ask_for_command()
+        elif in_followup:
+            self._dispatch(text)
+            self._awaiting_command_until = 0.0
+        else:
+            events.bus.publish("state", events.IDLE)
+
+    def _handle_interruption(self, text: str) -> None:
+        """Heard while Friday was talking: only her name, "stop" or a yes/no answer count; the rest is ignored."""
+        if self.is_echo(text):
+            return
+        if is_stop(text):
+            events.bus.publish("stop", None)  # stops talking and the task
+            events.bus.publish("transcript", "Stopped.")
+            return
+        if confirmation.pending and confirmation.offer(text):  # offer() also stops the question
+            return
+        heard, command = extract_command(text)
+        if not heard:
+            return  # people talking in the room, the TV...: not for Friday
+        events.bus.publish("hush", None)  # stop talking, keep the task
+        if command:
+            self._dispatch(command)
+        else:
+            self._ask_for_command()
+
+    def _ask_for_command(self) -> None:
+        self._awaiting_command_until = time.time() + FOLLOWUP_WINDOW_S
+        events.bus.publish("transcript", "Yes?")
+        events.bus.publish("state", events.LISTENING)
+
+    # ---- recognising Friday's own voice ------------------------------------------
+    def _remember_spoken(self, text: str) -> None:
+        now = time.monotonic()
+        self._spoken = [(t, s) for t, s in self._spoken if now - t < SPOKEN_MEMORY_S] + [(now, str(text))]
+
+    def is_echo(self, text: str) -> bool:
+        """True if what the mic heard is probably Friday's own voice from the speakers."""
+        words = _WORD.findall(text.lower())
+        now = time.monotonic()
+        said = {w for t, s in self._spoken if now - t < SPOKEN_MEMORY_S for w in _WORD.findall(s.lower())}
+        if not words or not said:
+            return False
+        if len(words) >= 3:  # a phrase: echo if it mostly repeats what she said
+            return sum(w in said for w in words) / len(words) >= 0.6
+        if confirmation.pending and all(w in _ANSWER_WORDS for w in words):
+            return False  # "yes" alone is an answer, even though her question ends "Say yes or no."
+        return all(w in said for w in words)
+
+    def _record_utterance(self, threshold: float) -> tuple[np.ndarray, bool] | None:
+        """Block until one utterance is captured: (audio, whether Friday was talking). None if stopped.
+
+        While Friday talks, an utterance has to be clearly louder than her own voice in the mic, and is cut off
+        sooner: only her name, "stop" or a yes/no answer will be acted on."""
         chunks: list[np.ndarray] = []
         speaking = False
+        during = False
         silence = 0.0
         started = 0.0
         while not self._stop.is_set() and not self._restart.is_set():
             block = self._next_block()
             if block is None:
                 continue
-            if events.speaking.is_set():  # don't listen to ourselves
+            rms = float(np.sqrt(np.mean(block ** 2)))
+            talking = events.speaking.is_set()
+            if talking and not self.barge_in:  # interrupting is off: don't listen to ourselves at all
                 speaking, chunks, silence = False, [], 0.0
                 continue
-            rms = float(np.sqrt(np.mean(block ** 2)))
-            events.bus.publish("level", min(1.0, rms / (threshold * 4)))
-            loud = rms > threshold
+            if talking:
+                level = max(threshold * 2, self._echo_level * BARGE_FACTOR)
+                if not speaking:  # learn how loud her voice is in the mic
+                    self._echo_level = self._echo_level * 0.95 + rms * 0.05
+            else:
+                level = threshold
+                events.bus.publish("level", min(1.0, rms / (threshold * 4)))  # while she talks, her voice drives it
+            loud = rms > level
             if not speaking:
                 if loud:
-                    speaking, started, silence = True, time.time(), 0.0
+                    speaking, during, started, silence = True, talking, time.time(), 0.0
                     chunks = [block]
                 continue
             chunks.append(block)
             silence = 0.0 if loud else silence + BLOCK / SAMPLE_RATE
-            too_long = time.time() - started > MAX_UTTERANCE_S
+            limit = MAX_BARGE_UTTERANCE_S if during else MAX_UTTERANCE_S
+            too_long = time.time() - started > limit
             if silence >= END_SILENCE_S or too_long:
                 duration = len(chunks) * BLOCK / SAMPLE_RATE - silence
-                events.bus.publish("level", 0.0)
+                if not during:
+                    events.bus.publish("level", 0.0)
                 if duration >= MIN_SPEECH_S:
-                    return np.concatenate(chunks)
+                    return np.concatenate(chunks), during
                 speaking = False
                 chunks = []
         return None

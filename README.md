@@ -209,7 +209,7 @@ Things to try:
 "Friday, save that as a skill."      (after it finishes a multi-step task)
 ```
 
-**Confirmations.** For anything risky, Friday says what it wants to do and asks "Okay? Say yes or no." Answer without the wake word. Silence, "no", or an unclear answer counts as no.
+**Confirmations.** For anything risky, Friday says what it wants to do and asks "Okay? Say yes or no." Answer without the wake word, by voice or typing; you don't have to wait for her to finish asking, she stops as soon as you answer. Silence, "no", or an unclear answer counts as no.
 
 **Errors.** If something goes wrong (no internet, a rejected API key, a missing microphone), a red banner appears in the HUD for a few seconds and Friday says what happened. Full details go to the log file. Voice input retries on its own if the mic fails, so the typing box keeps working meanwhile.
 
@@ -232,7 +232,8 @@ Things to try:
 
 | Method | Works when |
 |---|---|
-| Say "Friday, stop" (also "cancel", "never mind", "shut up") | Friday is thinking or running tools. The mic is muted while it speaks, so this cannot interrupt speech. |
+| Say "Friday" while she's talking | She stops talking and listens ("Yes?"); "Friday, open Firefox" stops her and does it. |
+| Say "stop" or "Friday, stop" (also "cancel", "never mind", "shut up") | Any time, including while she talks: cancels the task and the speech. |
 | Type "stop" in the HUD | Same as saying it. |
 | Press `Ctrl+Shift+F12` | Always. Cancels the current task, cuts off speech, and denies any pending question. |
 | Right-click the HUD, then Stop | Always. Same as the hotkey. |
@@ -534,7 +535,7 @@ release_notes/              one notes file per version, shown on its GitHub Rele
 - **Windows and macOS builds are new.** The code runs there and the test suite runs on both in CI, but the author has only run Friday on Linux. Expect rough edges, especially the volume control on Windows and the microphone/accessibility permissions on macOS. Please report them.
 - **Packaged builds have a smaller tool toolbox.** Tools Friday writes for itself can use Python's standard library and the libraries bundled with the app (numpy, Pillow, psutil, mss...), but not packages you install separately. Running from source has no such limit.
 - **Tool isolation is weaker on Windows.** Generated tools still run in a separate process with a timeout, but Windows has no CPU or memory limits for them (Linux and macOS do).
-- **Cannot interrupt speech by voice.** The mic is muted while Friday speaks, to avoid hearing itself. Use the hotkey or right-click the HUD.
+- **Interrupting by voice needs a little care.** While Friday talks, the mic listens only for her name, "stop" and yes/no answers, and has to hear you clearly above her own voice from the speakers (she ignores what matches her own words). With loud speakers and no headphones she may miss you; speak a little louder, or turn it off in Settings > Listening and use the hotkey.
 - **English voices.** The default voice is English. Other languages work for listening if you pick a multilingual speech model.
 - **Wake word matching.** Friday listens to every utterance and checks the text for "Friday", which uses CPU while idle. A dedicated wake-word model would be lighter.
 - **Search is keyword-based.** Memory lookup matches words, not meaning. "Browser" will not find a fact that only says "Firefox".

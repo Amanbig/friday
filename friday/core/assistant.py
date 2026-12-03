@@ -48,7 +48,7 @@ class Assistant:
             voice_input.set_wake_words(voice["wake_words"])
             self.voice_input = voice_input.VoiceInput(
                 on_command=self._on_voice_command, model_size=voice["stt_model"], language=voice["stt_language"],
-                device=voice["input_device"])
+                device=voice["input_device"], barge_in=bool(voice["barge_in"]))
             self.voice_input.start()
 
         self._speak_replies = bool(voice["speak_replies"])
@@ -88,7 +88,8 @@ class Assistant:
         self._speak_replies = bool(voice["speak_replies"])
         voice_input.set_wake_words(voice["wake_words"])
         if self.voice_input:
-            self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"], voice["input_device"])
+            self.voice_input.reconfigure(voice["stt_model"], voice["stt_language"], voice["input_device"],
+                                         bool(voice["barge_in"]))
         if self.tts:
             self.tts.configure(voice["output_device"], float(voice["tts_speed"]))
         wanted = self._wanted_voice(voice)
@@ -148,6 +149,8 @@ class Assistant:
             events.bus.publish("stop", None)
             events.bus.publish("transcript", "Stopped.")
             return
+        if events.speaking.is_set():
+            events.bus.publish("hush", None)  # a new command while Friday talks: stop talking, handle it
         threading.Thread(target=self.handle, args=(text,), daemon=True, name="command").start()
 
     def handle(self, text: str) -> str:

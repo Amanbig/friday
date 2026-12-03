@@ -148,6 +148,7 @@ VOICE_DEFAULTS = {
     "kokoro_voice": "bf_emma",   # used when tts_engine = "kokoro"
     "address_as": "sir",         # how Friday greets you; empty = no name
     "input_device": "",          # microphone name; empty = system default
+    "barge_in": True,            # saying "Friday" (or "stop") while she talks makes her stop
     "output_device": "",         # speaker name; empty = system default
 }
 UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>"}

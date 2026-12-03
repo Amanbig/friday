@@ -949,3 +949,187 @@ def test_glibc_check_reads_real_binaries():
     version = check.needed(Path(sys.executable).resolve())
     assert version is None or version >= (2, 2)  # a static Python has no glibc symbols at all
     assert check.needed(path) is None  # not an ELF file
+
+
+# ---- interrupting Friday while she talks -------------------------------------------------------------
+@pytest.fixture
+def bus_log():
+    from friday.core import events
+
+    seen = []
+    handlers = [(t, (lambda t: lambda p=None: seen.append((t, p)))(t)) for t in ("hush", "stop", "state", "transcript")]
+    for topic, h in handlers:
+        events.bus.subscribe(topic, h)
+    yield seen
+    for topic, h in handlers:
+        events.bus.unsubscribe(topic, h)
+
+
+def _listener():
+    from friday.core.voice_input import VoiceInput
+
+    commands = []
+    vi = VoiceInput(on_command=commands.append)
+    return vi, commands
+
+
+def test_her_own_voice_is_recognised_as_echo():
+    from friday.core.permissions import confirmation
+
+    vi, _ = _listener()
+    vi._remember_spoken("I want to add a new ability called circle area. Okay? Say yes or no.")
+    confirmation.pending = True
+    try:
+        assert not vi.is_echo("yes")             # the user's answer
+        assert vi.is_echo("Say yes or no.")      # her own words through the speakers
+        assert vi.is_echo("yes or no")
+        assert vi.is_echo("a new ability called circle")
+        assert not vi.is_echo("Friday")          # her name isn't in what she said
+    finally:
+        confirmation.pending = False
+    vi._remember_spoken("I'm Friday, your assistant.")
+    assert vi.is_echo("Friday")                  # now it is
+
+
+def test_saying_her_name_while_she_talks(bus_log):
+    vi, commands = _listener()
+    vi._remember_spoken("Here is a long answer about the weather in London today.")
+    vi._handle("Friday", during_speech=True)
+    assert ("hush", None) in bus_log and ("transcript", "Yes?") in bus_log and not commands
+    bus_log.clear()
+    vi._handle("Friday, open firefox", during_speech=True)
+    assert ("hush", None) in bus_log and commands == ["open firefox"]
+    bus_log.clear()
+    vi._handle("stop", during_speech=True)
+    assert ("stop", None) in bus_log
+    bus_log.clear()
+    vi._handle("I think the weather is nice", during_speech=True)  # not for Friday
+    assert not [e for e in bus_log if e[0] in ("hush", "stop")]
+
+
+def test_answering_while_she_asks_cuts_the_question_short(bus_log):
+    import threading
+    import time
+
+    from friday.core.permissions import confirmation
+
+    vi, _ = _listener()
+    confirmation.set_speaker(lambda text: vi._remember_spoken(text))
+    answer = {}
+    asker = threading.Thread(target=lambda: answer.setdefault("v", confirmation.ask("Create the tool?", timeout=5)))
+    asker.start()
+    time.sleep(0.5)
+    vi._handle("Yes.", during_speech=True)
+    asker.join(6)
+    assert answer["v"] is True and ("hush", None) in bus_log
+
+
+def test_typing_while_she_talks_stops_her(bus_log):
+    import threading
+    import time
+
+    from friday.core import events
+    from friday.core.assistant import Assistant
+    from friday.core.permissions import confirmation
+
+    a = Assistant.__new__(Assistant)
+    a.brain, a.tts, a._speak_replies = None, None, False
+    a.handle = lambda text: None
+    events.speaking.set()
+    try:
+        a.submit("open the browser")  # a new command typed while she talks
+        assert ("hush", None) in bus_log
+        bus_log.clear()
+        confirmation.set_speaker(lambda text: None)
+        answer = {}
+        asker = threading.Thread(target=lambda: answer.setdefault("v", confirmation.ask("Okay?", timeout=5)))
+        asker.start()
+        time.sleep(0.4)
+        a.submit("yes")  # typed answer
+        asker.join(6)
+        assert answer["v"] is True and ("hush", None) in bus_log
+    finally:
+        events.speaking.clear()
+
+
+def _run_mic(vi, blocks, transcript, talking):
+    """Feed fake mic blocks through the real recording path while Friday is (or isn't) talking."""
+    import numpy as np
+
+    from friday.core import events
+
+    for b in blocks:
+        vi._audio.put(b)
+    vi._transcribe = lambda audio: transcript
+    vi._last_audio = __import__("time").monotonic()
+    if talking:
+        events.speaking.set()
+    try:
+        vi._stop.clear()
+        stopper = __import__("threading").Timer(2.0, vi._stop.set)
+        stopper.start()
+        captured = vi._record_utterance(threshold=0.01)
+        stopper.cancel()
+    finally:
+        events.speaking.clear()
+    if captured:
+        vi._handle(vi._transcribe(captured[0]), captured[1])
+    return captured
+
+
+def test_mic_hears_her_name_during_speech_unless_turned_off(bus_log):
+    import numpy as np
+
+    quiet = [np.full(480, 0.002, dtype="float32")] * 40   # her voice faintly in the mic
+    loud = [np.full(480, 0.2, dtype="float32")] * 20      # the user saying "Friday"
+    silence = [np.zeros(480, dtype="float32")] * 40
+    vi, _ = _listener()
+    captured = _run_mic(vi, quiet + loud + silence, "Friday", talking=True)
+    assert captured is not None and captured[1] is True and ("hush", None) in bus_log
+    bus_log.clear()
+    off, _ = _listener()
+    off.barge_in = False
+    assert _run_mic(off, quiet + loud + silence, "Friday", talking=True) is None
+    assert ("hush", None) not in bus_log
+
+
+def test_hush_stops_speech_quickly(monkeypatch):
+    import time
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    from friday.core import events
+    from friday.core import voice_output as vo
+
+    class SlowStream:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def write(self, block):
+            time.sleep(len(block) / 22050)  # real-time playback
+
+    engine = NS(sample_rate=22050, synth=lambda s, speed: iter([np.zeros(22050 * 3, dtype="int16")]))
+    monkeypatch.setattr(vo, "_sounddevice", lambda: NS(OutputStream=SlowStream))
+    monkeypatch.setattr(vo.tts_engines, "load", lambda e, v: engine)
+    out = vo.VoiceOutput("piper", "x")
+    out.say("A long sentence that would take three seconds to say. And another one after it.")
+    time.sleep(0.5)
+    assert events.speaking.is_set()
+    start = time.time()
+    events.bus.publish("hush", None)
+    while events.speaking.is_set() and time.time() - start < 3:
+        time.sleep(0.05)
+    assert not events.speaking.is_set() and time.time() - start < 1.5
+
+
+def test_barge_in_setting_round_trip(isolated_home):
+    assert settings.get_state()["barge_in"] is True
+    assert settings.save({"barge_in": False})[0]
+    assert config.voice_settings()["barge_in"] is False and settings.get_state()["barge_in"] is False

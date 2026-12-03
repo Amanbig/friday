@@ -169,6 +169,9 @@ class Confirmation:
         else:
             return True  # unclear: swallow it and keep waiting
         self._event.set()
+        from friday.core import events
+
+        events.bus.publish("hush", None)  # answered: no need to finish asking
         return True
 
 

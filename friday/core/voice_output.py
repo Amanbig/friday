@@ -34,6 +34,8 @@ class VoiceOutput:
         self._start_worker()
         threading.Thread(target=self._watchdog, daemon=True, name="voice-output-watchdog").start()
         events.bus.subscribe("stop", lambda _=None: self.stop())
+        # "hush" only stops the talking (the user interrupted or answered); "stop" also cancels the task.
+        events.bus.subscribe("hush", lambda _=None: self.stop())
 
     def _start_worker(self) -> None:
         self._generation += 1
@@ -116,6 +118,7 @@ class VoiceOutput:
                 self._queue.put(text)
                 return
             self._interrupt.clear()
+            events.bus.publish("speech_text", text)  # voice input uses it to ignore Friday's own voice
             events.speaking.set()
             events.bus.publish("state", events.SPEAKING)
             events.bus.publish("transcript", text)
