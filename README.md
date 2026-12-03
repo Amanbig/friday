@@ -31,7 +31,7 @@ Download the file for your system from the [Releases page](https://github.com/Am
 |---|---|---|
 | Debian, Ubuntu, Mint | `friday_<version>_amd64.deb` | `sudo apt install ./friday_<version>_amd64.deb` |
 | Fedora, RHEL, openSUSE | `friday-<version>.x86_64.rpm` | `sudo dnf install ./friday-<version>.x86_64.rpm` |
-| Other Linux | `friday-<version>-linux-x86_64.tar.gz` | Unpack it and run `Friday/Friday`. Install PortAudio first. |
+| Other Linux | `friday-<version>-linux-x86_64.tar.xz` | Unpack it (`tar -xf`) and run `Friday/Friday`. Install PortAudio first. |
 | Windows 10/11 | `Friday-Setup-<version>.exe` | Run it. It installs for your user only (no admin prompt). Offers a "start at login" option. |
 | Windows, no installer | `friday-<version>-windows-x64.zip` | Unzip and run `Friday.exe`. |
 | macOS (Apple silicon) | `Friday-<version>-macos-arm64.dmg` | Open it and drag Friday to Applications. |

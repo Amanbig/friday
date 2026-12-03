@@ -58,110 +58,34 @@ jobs:
             echo "::warning::No release notes for $VERSION. Fine for a test build; a release tag needs them."
           fi
 
+  # The builds the release waits for. The steps are in build.yml.
   build:
     name: Build (${{ matrix.name }})
     needs: prepare
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
           - { name: linux-x86_64, os: ubuntu-latest }
           - { name: windows-x64, os: windows-latest }
-          - { name: macos-arm64, os: macos-latest }
-          - { name: macos-x86_64, os: macos-15-intel }
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      SETUPTOOLS_SCM_PRETEND_VERSION: ${{ needs.prepare.outputs.version }}   # makes hatch-vcs use the tag
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+          - { name: macos-x86_64, os: macos-15-intel }   # also runs on Apple silicon, through Rosetta
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      name: ${{ matrix.name }}
+      os: ${{ matrix.os }}
 
-      - uses: astral-sh/setup-uv@v10.4.1   # exact versions only: this action has no v10 tag
-        with:
-          enable-cache: true
-
-      - name: System libraries (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libportaudio2 libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3
-
-      - name: Install dependencies
-        run: uv sync --group build
-
-      - name: Check the version
-        run: uv run python -m friday --version
-
-      - name: Build the app (PyInstaller)
-        run: uv run pyinstaller packaging/friday.spec --noconfirm --distpath dist --workpath build
-
-      # Run the packaged app's built-in self-test: Qt/QML, audio, speech and voice engines, the tool sandbox.
-      - name: Self-test the packaged app (Linux)
-        if: runner.os == 'Linux'
-        env:
-          FRIDAY_CONFIG_DIR: ${{ runner.temp }}/friday-config
-          FRIDAY_DATA_DIR: ${{ runner.temp }}/friday-data
-        run: dist/Friday/Friday --selftest
-
-      - name: Self-test the packaged app (macOS)
-        if: runner.os == 'macOS'
-        env:
-          FRIDAY_CONFIG_DIR: ${{ runner.temp }}/friday-config
-          FRIDAY_DATA_DIR: ${{ runner.temp }}/friday-data
-        run: dist/Friday.app/Contents/MacOS/Friday --selftest
-
-      - name: Self-test the packaged app (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          FRIDAY_CONFIG_DIR: ${{ runner.temp }}\friday-config
-          FRIDAY_DATA_DIR: ${{ runner.temp }}\friday-data
-          FRIDAY_SELFTEST_OUT: ${{ runner.temp }}\selftest.txt
-        run: |
-          # The Windows build has no console, so the report goes to a file.
-          $p = Start-Process dist\Friday\Friday.exe -ArgumentList "--selftest" -Wait -PassThru
-          Get-Content $env:FRIDAY_SELFTEST_OUT
-          if ($p.ExitCode -ne 0) { exit 1 }
-
-      # ---- package ----------------------------------------------------------------
-      - name: Package (Linux .deb, .rpm, .tar.gz)
-        if: runner.os == 'Linux'
-        env:
-          ARCH: amd64
-          NFPM_VERSION: "2.49.0"
-        run: |
-          mkdir -p out
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | tar -xz nfpm
-          ./nfpm package -f packaging/linux/nfpm.yaml -p deb -t "out/friday_${VERSION}_amd64.deb"
-          ./nfpm package -f packaging/linux/nfpm.yaml -p rpm -t "out/friday-${VERSION}.x86_64.rpm"
-          tar -C dist -czf "out/friday-${VERSION}-linux-x86_64.tar.gz" Friday
-          ls -lh out
-
-      - name: Package (Windows installer and zip)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging\windows\friday.iss
-          Compress-Archive -Path dist\Friday -DestinationPath "out\friday-$env:VERSION-windows-x64.zip"
-          Get-ChildItem out
-
-      - name: Package (macOS .dmg)
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p out
-          ARCH=$(uname -m)
-          hdiutil create -volname "Friday" -srcfolder dist/Friday.app -ov -format UDZO "out/Friday-${VERSION}-macos-${ARCH}.dmg"
-          ls -lh out
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: friday-${{ matrix.name }}
-          path: out/*
-          if-no-files-found: error
+  # Apple-silicon Macs: built too, but the release doesn't wait for it. GitHub's arm64 Mac machines are sometimes
+  # unavailable for hours (a job can wait "for a runner" indefinitely), and one stuck job would otherwise hold up
+  # the whole release. When it does finish, attach-macos-arm64 adds its .dmg to the published release.
+  build-macos-arm64:
+    name: Build (macos-arm64, added when ready)
+    needs: prepare
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      name: macos-arm64
+      os: macos-latest
 
   publish:
     name: Publish GitHub Release
@@ -199,3 +123,30 @@ jobs:
           files: out/*
           generate_release_notes: true   # GitHub's list of changes is added after our notes
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+
+  attach-macos-arm64:
+    name: Add the Apple-silicon build to the release
+    needs: [prepare, publish, build-macos-arm64]
+    if: github.ref_type == 'tag' && needs.publish.result == 'success' && needs.build-macos-arm64.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: friday-macos-arm64
+          path: arm64
+
+      - name: Upload it and update SHA256SUMS.txt
+        run: |
+          gh release upload "$TAG" arm64/* --clobber -R "$GITHUB_REPOSITORY"
+          gh release download "$TAG" -p SHA256SUMS.txt -D sums -R "$GITHUB_REPOSITORY"
+          (cd arm64 && sha256sum *) > new.txt
+          # Keep the other files' lines; replace any for these files (if publish already had them).
+          grep -v -F -f <(cut -d' ' -f3 new.txt) sums/SHA256SUMS.txt > merged.txt || true
+          cat new.txt >> merged.txt
+          sort -k2 merged.txt > sums/SHA256SUMS.txt
+          cat sums/SHA256SUMS.txt
+          gh release upload "$TAG" sums/SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
+

@@ -45,6 +45,17 @@ UNUSED_QT = (
     "Sensors", "Bluetooth", "Nfc", "SerialPort", "Sql", "RemoteObjects", "Scxml", "SpatialAudio", "Multimedia",
     "TextToSpeech", "WebChannel", "WebSockets", "WebView", "Designer", "Qt6Help", "VirtualKeyboard", "QuickTest",
     "Qt5Compat", "HttpServer", "NetworkAuth", "Lottie", "translations",
+    # Control styles other than Basic (the only one Friday loads), dialogs, Qt 3D and other unused Quick parts.
+    "Controls2Imagine", "Controls/Imagine", "Controls2Material", "Controls/Material", "Controls2Universal",
+    "Controls/Universal", "Controls2Fusion", "Controls/Fusion", "Controls2FluentWinUI3", "Controls/FluentWinUI3",
+    "Controls2IOS", "Controls/iOS", "Controls2MacOS", "Controls/macOS", "Controls2Windows", "Controls/Windows",
+    "LabsStyleKit", "labs/StyleKit", "QuickDialogs2", "QtQuick/Dialogs", "3DRender", "3DCore", "3DInput", "3DLogic",
+    "3DAnimation", "3DExtras", "3DQuick", "Qt6Test", "QtTest", "StateMachine", "QuickParticles", "QtQuick/Particles",
+    "QuickTimeline", "QtQuick/Timeline", "VectorImage", "ShapesDesignHelpers", "WaylandCompositor", "QtWayland/Compositor",
+    # Plugins for modules Friday never imports, whose own dependencies are excluded above.
+    "LocalStorage", "Scene3D", "Scene2D", "Controls2Native", "Controls/Native",
+    # The GTK theme plugin pulls in GTK, cairo and pango (16 MB); Friday has its own style.
+    "libqgtk3",
 )
 
 
@@ -52,12 +63,21 @@ UNUSED_QT = (
 UNUSED_DATA = ("piper/hebrew/nakdimon.onnx", "piper/tashkeel/model.onnx")
 
 
+# Libraries only the GTK theme plugin needs. PyInstaller collects a dropped plugin's dependencies anyway and puts
+# them at the top of the bundle, so they are removed by name too. Nothing else in the bundle links to them.
+GTK_ONLY = ("libgtk-3", "libgdk-3", "libgdk_pixbuf", "libcairo", "libpango", "libatk-1", "libatk-bridge", "libatspi",
+            "libepoxy")
+
+
 def keep(entry):
     name = entry[0].lower().replace("\\", "/")
-    if any(part.lower() in name for part in UNUSED_DATA):
+    base = name.rsplit("/", 1)[-1]
+    if any(part.lower() in name for part in UNUSED_DATA) or base.startswith(GTK_ONLY):
         return False
-    # Only filter inside PySide6's own folder, so e.g. Python's sqlite3 isn't caught by "Sql".
-    return not ("pyside6/" in name and any(part.lower() in name for part in UNUSED_QT))
+    # Qt parts: inside PySide6's folder, or Qt libraries collected at the top as dependencies. (Matching only
+    # these keeps e.g. Python's sqlite3 from being caught by "Sql".)
+    is_qt = "pyside6/" in name or base.startswith(("libqt6", "qt6")) or ".framework" in name
+    return not (is_qt and any(part.lower() in name for part in UNUSED_QT))
 
 
 a = Analysis(
@@ -68,7 +88,9 @@ a = Analysis(
     hiddenimports=hiddenimports,
     # "av" (video decoding, ~125 MB) is only used by faster-whisper to decode audio *files*; Friday passes
     # arrays, so packaged builds use a stub (see packaging/entry.py).
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyInstaller", "PySide6.QtWidgets", "PySide6.QtTest", "av"],
+    # hf_xet only speeds up model downloads (11 MB); without it they use plain HTTPS (see packaging/entry.py).
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "PyInstaller", "PySide6.QtWidgets", "PySide6.QtTest", "av",
+              "hf_xet"],
     noarchive=False,
 )
 a.binaries = [e for e in a.binaries if keep(e)]

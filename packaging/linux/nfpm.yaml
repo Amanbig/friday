@@ -37,6 +37,12 @@ contents:
 scripts:
   postinstall: packaging/linux/postinstall.sh
 
+# xz makes the packages about 30% smaller than the default gzip.
+deb:
+  compression: xz
+rpm:
+  compression: xz
+
 overrides:
   deb:
     depends:
