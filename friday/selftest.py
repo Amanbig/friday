@@ -145,6 +145,30 @@ def run() -> int:
         assert calculate("6 * 7").endswith("= 42")
         return "search libraries present"
 
+    def mcp():
+        """The MCP SDK is bundled and works: list and call a tool on a server inside this process."""
+        import asyncio
+
+        from mcp import Client
+        from mcp.client.stdio import stdio_client  # noqa: F401  (the transports Friday uses)
+        from mcp.client.streamable_http import streamable_http_client  # noqa: F401
+        from mcp.server.mcpserver import MCPServer
+
+        server = MCPServer("selftest")
+
+        @server.tool()
+        def double(n: int) -> str:
+            """Double."""
+            return str(n * 2)
+
+        async def go() -> str:
+            async with Client(server) as client:
+                assert [t.name for t in (await client.list_tools()).tools] == ["double"]
+                return (await client.call_tool("double", {"n": 21})).content[0].text
+
+        assert asyncio.run(go()) == "42"
+        return "client and transports present"
+
     def screen():
         import mss  # noqa: F401
         from PIL import Image  # noqa: F401
@@ -165,6 +189,7 @@ def run() -> int:
     check("global hotkeys", hotkeys, required=False)   # unavailable on a headless Linux machine
     check("screen capture libraries", screen)
     check("web search and everyday tools", web)
+    check("MCP client", mcp)
 
     report = "\n".join(lines) + f"\n{'OK' if not failures else f'{failures} FAILED'}\n"
     print(report, flush=True)

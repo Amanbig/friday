@@ -227,6 +227,7 @@ Things to try:
 | Memory | `remember`, `recall`, `forget` |
 | Skills | `save_skill`, `run_skill`, `list_skills`, `delete_skill` |
 | Self-extension | `create_tool`, `remove_tool`, `list_tools` |
+| MCP servers | Every tool of the [MCP servers](#mcp-servers) you add, named `mcp_<server>_<tool>` |
 
 ## Stopping it
 
@@ -328,7 +329,38 @@ Picking a preset fills in its description, which you can edit. Editing it makes 
 
 **Faster replies.** Friday starts speaking the first sentence while the rest of the reply is still arriving. If a provider rejects streaming, she falls back to waiting for the whole reply for the rest of the session. Turn it off with `stream = false` under `[llm]`.
 
-**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`).
+### MCP servers
+
+[MCP](https://modelcontextprotocol.io) servers give Friday more tools, for example for GitHub, a database, Notion or your files. Add one in Settings > MCP: give it a name and either the command that starts it or its URL, then save. Its tools are available within a few seconds, and the tab shows whether it connected and how many tools it has.
+
+| Field | Example |
+|---|---|
+| Local server (Friday starts it) | `npx -y @modelcontextprotocol/server-filesystem ~/Documents` |
+| Remote server (Streamable HTTP) | `https://example.com/mcp` |
+
+Turn "Friday may use it" off to keep a server configured but unused. "Ask first" decides which of its tools need your yes:
+
+- **Before tools that could change or delete things** (default). Tools the server marks as read-only, or as never destroying anything, run straight away. Everything else asks, for example "I want to use delete note on the notes server (title: old). Okay?". A tool without those marks asks, because MCP treats an unmarked tool as possibly destructive.
+- **Before every tool.**
+
+Environment variables and HTTP headers go in `config.toml`. `${VAR}` is filled in from your environment or `.env`, so tokens stay out of the config file:
+
+```toml
+[mcp.servers.github]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-github"]
+env = { GITHUB_PERSONAL_ACCESS_TOKEN = "${GITHUB_TOKEN}" }   # GITHUB_TOKEN=... in .env
+enabled = true
+confirm = "destructive"     # or "always"
+
+[mcp.servers.remote]
+url = "https://example.com/mcp"
+headers = { Authorization = "Bearer ${REMOTE_TOKEN}" }
+```
+
+A local server gets only basic environment variables (on Linux and macOS: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`) plus the ones you list. What it prints goes to `logs/mcp-<name>.log` in the data folder. A server that fails to start shows the reason in Settings and never stops Friday. Up to 60 tools per server are offered to the model. Only add servers you trust: a local one runs with your user rights, and the read-only marks come from the server itself.
+
+**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`, `[mcp]`).
 
 ## Safety model
 
@@ -341,6 +373,7 @@ Friday runs commands on your machine. By default it does ordinary work without a
 - **Never run**, even if you agree: `rm -rf /`, `mkfs`, `dd` onto a disk, fork bombs, recursive `chmod` on `/`, formatting a drive. Closing system processes (the desktop, the display server, `explorer.exe`...) is refused too.
 - **The web stays outside.** `read_webpage` only reads public internet addresses, never this computer or your local network (router pages, other devices), even through a redirect. Page content is treated as information, not instructions.
 - **Deleting is recoverable.** `trash_path` moves files to the trash.
+- **MCP tools ask unless marked harmless.** A tool from an MCP server runs without asking only if the server marks it read-only or non-destructive; you can make a server ask before every tool. See [MCP servers](#mcp-servers).
 - **Audit log.** Every tool call and every approval or refusal goes to `~/.local/share/friday/logs/audit.jsonl`.
 - **Your screen stays local unless you allow it.** With a cloud provider, the first screen read of each session asks permission. Local providers don't ask.
 - **Stop works at any time** (see [Stopping it](#stopping-it)).
@@ -505,6 +538,7 @@ friday/core/
   errors.py                 error reporting, log file, retrying loops
   events.py                 event bus between the core and the HUD
   brain.py                  agent loop: LLM -> tools -> answer
+  streaming.py              streamed replies, split into sentences to speak
   tools.py                  tool registry
   commands.py               "stop" and similar control phrases
   prompt.py                 the built-in system prompt (how Friday operates)
@@ -517,6 +551,8 @@ friday/core/
   skills.py                 saved tool sequences
   vision.py                 screen capture and image questions
   hotkey.py                 global stop hotkey
+  mcp_client.py             MCP servers: connects them and registers their tools
+  updates.py                checks GitHub Releases for a newer version
 friday/tools/
   builtin.py                system, file and app tools
   memory_tools.py           remember / recall / forget

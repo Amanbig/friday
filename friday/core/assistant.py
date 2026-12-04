@@ -68,9 +68,10 @@ class Assistant:
             target=self._on_settings_saved, daemon=True, name="settings").start())
         if self.tts and self.brain and self._speak_replies:
             self.tts.say(greeting(config.voice_settings()["address_as"], settings=config.personality_settings()))
-        from friday.core import updates
+        from friday.core import mcp_client, updates
 
         updates.start_background_check()
+        mcp_client.manager.apply()  # connects in the background; their tools appear when ready
 
     # ---- configuration ---------------------------------------------------
     def reload(self) -> bool:
@@ -128,8 +129,11 @@ class Assistant:
         events.bus.publish("transcript", "New voice ready.")
 
     def _on_settings_saved(self) -> None:
+        from friday.core import mcp_client
+
         hotkey.restart()
         self._apply_voice_settings()
+        mcp_client.manager.apply()
         self.reload()
 
     def _announce(self, text: str) -> None:
@@ -145,6 +149,9 @@ class Assistant:
         if self.voice_input:
             self.voice_input.stop()
         hotkey.stop()
+        from friday.core import mcp_client
+
+        mcp_client.manager.stop_all()
 
     # ---- commands ----------------------------------------------------------
     def _on_voice_command(self, command: str) -> None:

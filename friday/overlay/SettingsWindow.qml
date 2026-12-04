@@ -23,6 +23,8 @@ ApplicationWindow {
 
     property var info: ({ providers: {}, provider_names: [], voices: [], stt_models: [],
                           stt_languages: [], text_bar_modes: [] })
+    property var mcpList: []      // servers being edited: [{name, target, enabled, confirm}]
+    property var mcpLive: ({})    // name -> {status, error, tools}, refreshed while the MCP tab is open
     readonly property var engines: ["auto", "duckduckgo", "brave", "startpage", "yahoo", "mojeek", "wikipedia"]
     readonly property var barLabels: ({ always: "Always visible", hotkey: "Show with a shortcut", hidden: "Hidden (voice only)" })
 
@@ -74,6 +76,19 @@ ApplicationWindow {
         greetingPreview.text = "Greeting: \u201c" + bridge.previewGreeting(p ? p.key : "friday", addressField.text) + "\u201d"
     }
 
+    function refreshMcp(servers) {
+        var live = {}
+        for (var i = 0; i < servers.length; i++) live[servers[i].name] = servers[i]
+        mcpLive = live
+    }
+
+    Timer {
+        interval: 1500
+        repeat: true
+        running: root.visible && tabs.currentIndex === 6
+        onTriggered: root.refreshMcp(bridge.mcpStatus())
+    }
+
     function indexOr0(list, value) { var i = list.indexOf(value); return i < 0 ? 0 : i }
 
     function reload() {
@@ -115,6 +130,10 @@ ApplicationWindow {
         outBox.currentIndex = info.output_device === "" ? 0 : outBox.model.indexOf(info.output_device)
         autostartSwitch.checked = info.autostart
         updateSwitch.checked = info.update_check
+        mcpList = info.mcp_servers.map(function (m) {
+            return { name: m.name, target: m.target, enabled: m.enabled, confirm: m.confirm }
+        })
+        refreshMcp(info.mcp_servers)
         bargeSwitch.checked = info.barge_in
 
         barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
@@ -230,6 +249,7 @@ ApplicationWindow {
             TabButton { text: "Interface" }
             TabButton { text: "Personality" }
             TabButton { text: "Prompt" }
+            TabButton { text: "MCP" }
         }
 
         StackLayout {
@@ -505,6 +525,108 @@ ApplicationWindow {
                     onClicked: promptArea.text = info.default_system_prompt
                 }
             }
+
+            // ---- MCP servers (extra tools) ----
+            ScrollView {
+                id: tabScroll6
+                clip: true
+                contentWidth: availableWidth
+                ColumnLayout {
+                    width: tabScroll6.availableWidth
+                    spacing: 4
+                    Hint {
+                        text: "MCP servers give Friday more tools. Give each a name and the command that starts it "
+                              + "(for example: npx -y @modelcontextprotocol/server-filesystem ~/Documents) or its URL. "
+                              + "Environment variables and headers can be added in config.toml."
+                    }
+                    Repeater {
+                        id: mcpRepeater
+                        objectName: "mcpRepeater"
+                        model: root.mcpList
+                        delegate: Rectangle {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            Layout.topMargin: 8
+                            implicitHeight: mcpColumn.implicitHeight + 20
+                            radius: 8
+                            color: "#0d1b30"
+                            border.width: 1
+                            border.color: "#2a4466"
+                            ColumnLayout {
+                                id: mcpColumn
+                                anchors.fill: parent
+                                anchors.margins: 10
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Field {
+                                        Layout.fillWidth: false
+                                        Layout.preferredWidth: 150
+                                        placeholderText: "name"
+                                        text: modelData.name
+                                        onTextEdited: root.mcpList[index].name = text
+                                    }
+                                    Switch {
+                                        text: "Friday may use it"
+                                        checked: modelData.enabled
+                                        onToggled: root.mcpList[index].enabled = checked
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Button {
+                                        text: "Remove"
+                                        flat: true
+                                        onClicked: {
+                                            var list = root.mcpList.slice()
+                                            list.splice(index, 1)
+                                            root.mcpList = list
+                                        }
+                                    }
+                                }
+                                Field {
+                                    placeholderText: "command that starts it, or https://... URL"
+                                    text: modelData.target
+                                    onTextEdited: root.mcpList[index].target = text
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: "Ask first:"; color: "#8fb4dd"; font.pixelSize: 12 }
+                                    ComboBox {
+                                        Layout.fillWidth: true
+                                        model: ["Before tools that could change or delete things", "Before every tool"]
+                                        currentIndex: modelData.confirm === "always" ? 1 : 0
+                                        onActivated: root.mcpList[index].confirm = currentIndex === 1 ? "always" : "destructive"
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    font.pixelSize: 11
+                                    property var live: root.mcpLive[modelData.name] || {}
+                                    color: live.status === "error" ? "#ff8a8a" : live.status === "connected" ? "#7dff9b" : "#5f7fa3"
+                                    text: !modelData.name ? "New server: save to start it."
+                                          : live.status === "connected" ? "Connected, " + live.tools + " tools."
+                                          : live.status === "error" ? "Not working: " + live.error
+                                          : live.status === "off" ? "Off."
+                                          : live.status === "starting" ? "Starting..."
+                                          : "Save to start it."
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        objectName: "addMcpButton"
+                        text: "Add server"
+                        Layout.topMargin: 8
+                        onClicked: root.mcpList = root.mcpList.concat([{ name: "", target: "", enabled: true, confirm: "destructive" }])
+                    }
+                    Hint {
+                        text: "Tools a server marks as read-only (or as never deleting anything) run straight away; "
+                              + "anything else asks you first. Only add servers you trust: they run on your computer."
+                    }
+                    Item { Layout.fillHeight: true }
+                }
+            }
         }
 
         Label {
@@ -569,6 +691,7 @@ ApplicationWindow {
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,
                         update_check: updateSwitch.checked,
+                        mcp_servers: mcpList,
                         barge_in: bargeSwitch.checked,
                         text_bar: info.text_bar_modes[barBox.currentIndex],
                         text_bar_hotkey: barKeyField.text,

@@ -166,6 +166,16 @@ class Bridge(QObject):
 
         threading.Thread(target=work, daemon=True, name="list-models").start()
 
+    @Slot(result="QVariant")
+    def mcpStatus(self) -> list:
+        """How each MCP server is doing (polled while Settings > MCP is open)."""
+        from friday.core import settings as settings_module
+
+        try:
+            return settings_module.mcp_state()
+        except Exception:
+            return []
+
     @Slot(str, str, result=str)
     def previewGreeting(self, preset: str, address_as: str) -> str:
         from friday.core import personality

@@ -23,6 +23,9 @@ datas = [
 ]
 binaries = []
 hiddenimports = collect_submodules("friday") + collect_submodules("openai")
+# The MCP client is imported lazily. Skip its command-line tools: they exit on import without the [cli] extra.
+hiddenimports += collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli") and "__main__" not in name)
+hiddenimports += collect_submodules("mcp_types")
 # pynput picks its backend at run time. collect_submodules() finds modules by importing them, and the X11 backend
 # can't be imported on a build machine without a display, so it was silently left out ("No module named
 # 'pynput.keyboard._xorg'"). Name each platform's backend explicitly instead.
@@ -39,7 +42,7 @@ elif IS_MAC:
 # (Whisper's VAD model, Piper's espeak data, ONNX / CTranslate2 runtimes, PortAudio on Windows/macOS).
 for package in ("faster_whisper", "piper", "ctranslate2", "onnxruntime", "tokenizers", "_sounddevice_data", "certifi",
                 "kokoro_onnx", "espeakng_loader", "phonemizer", "language_tags", "segments", "csvw",
-                "ddgs", "primp", "lxml"):
+                "ddgs", "primp", "lxml", "jsonschema_specifications"):
     try:
         d, b, h = collect_all(package)
     except Exception:

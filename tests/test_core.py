@@ -3,6 +3,7 @@ import os
 import plistlib
 import subprocess
 import sys
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -1426,3 +1427,171 @@ def test_update_is_announced_once_and_can_be_turned_off(fake_github, bus_log):
         assert updates.check_and_announce("0.2.0") is None and len(said) == 1
     finally:
         events.bus.unsubscribe("announce", said.append)
+
+
+# ---- MCP servers ---------------------------------------------------------------------------------------
+MCP_SERVER = Path(__file__).with_name("mcp_test_server.py")
+
+
+@pytest.fixture
+def mcp(monkeypatch):
+    from friday.core import mcp_client, permissions
+
+    asked = []
+    answer = {"yes": True}
+    monkeypatch.setattr(permissions.confirmation, "ask",
+                        lambda question, timeout=20.0: asked.append(question) or answer["yes"])
+    config.ensure_user_files()
+    yield mcp_client.manager, asked, answer
+    mcp_client.manager.stop_all()
+
+
+def _add_mcp(text: str) -> None:
+    with open(paths.config_file(), "a", encoding="utf-8") as f:
+        f.write("\n" + text + "\n")
+
+
+def _stdio_server(name: str = "notes", extra: str = "") -> str:
+    return (f"[mcp.servers.{name}]\ncommand = {json.dumps(sys.executable)}\n"
+            f"args = [{json.dumps(str(MCP_SERVER))}]\n{extra}")
+
+
+def test_mcp_helpers():
+    from friday.core import mcp_client as m
+
+    assert m.tool_name("my server", "read.file", set()) == "mcp_my_server_read_file"
+    long = m.tool_name("s", "x" * 80, set())
+    assert len(long) <= 64 and long != m.tool_name("s", "y" * 80, set())
+    assert m.tool_name("a", "b", {"mcp_a_b"}) != "mcp_a_b"
+    schema = m.clean_schema({"$schema": "x", "type": "object", "additionalProperties": False,
+                             "properties": {"p": {"type": "object", "additionalProperties": True}}})
+    assert schema == {"type": "object", "properties": {"p": {"type": "object"}}}
+    assert m.clean_schema(None) == {"type": "object", "properties": {}}
+
+    class Hints:
+        def __init__(self, read_only=None, destructive=None):
+            self.read_only_hint, self.destructive_hint = read_only, destructive
+
+    assert m.needs_confirmation(None, "destructive")                     # no hints: MCP says assume destructive
+    assert m.needs_confirmation(Hints(), "destructive")
+    assert not m.needs_confirmation(Hints(read_only=True), "destructive")
+    assert not m.needs_confirmation(Hints(destructive=False), "destructive")
+    assert m.needs_confirmation(Hints(read_only=True), "always")
+    assert m.parse_target("https://x.example/mcp")["url"] == "https://x.example/mcp"
+    cmd = m.parse_target('npx -y "@scope/server" "/a b"')
+    assert cmd["command"] == "npx" and cmd["args"] == ["-y", "@scope/server", "/a b"]
+    assert m.parse_target(m.target_text(cmd)) == cmd
+    assert m.spec_error("ok", {"command": "x", "url": ""}) is None
+    assert m.spec_error("bad name!", {"command": "x", "url": ""})
+    assert m.spec_error("ok", {"command": "", "url": ""})
+    assert m.spec_error("ok", {"command": "", "url": "ftp://x"})
+
+
+def test_mcp_stdio_server_tools_and_confirmation(mcp, monkeypatch):
+    from friday.core.tools import registry
+
+    manager, asked, answer = mcp
+    monkeypatch.setenv("FRIDAY_TEST_SECRET", "s3cret")
+    _add_mcp(_stdio_server(extra='env = { SECRET = "${FRIDAY_TEST_SECRET}" }'))
+    _add_mcp('[mcp.servers.off]\ncommand = "whatever"\nenabled = false')
+    manager.apply()
+    manager.wait_until_ready()
+    assert manager.status()["notes"] == {"status": "connected", "error": "", "tools": 5}
+    assert "off" not in manager.status()
+    names = {s["function"]["name"]: s for s in registry.schemas()}
+    assert "mcp_notes_add" in names and "from the notes MCP server" in names["mcp_notes_add"]["function"]["description"]
+    assert names["mcp_notes_add"]["function"]["parameters"]["required"] == ["a", "b"]
+
+    assert registry.call("mcp_notes_add", {"a": 2, "b": 3}) == "5" and asked == []     # read-only: no question
+    assert registry.call("mcp_notes_make_note", {"title": "x"}) == "made x" and asked == []  # says non-destructive
+    assert registry.call("mcp_notes_delete_note", '{"title": "old"}') == "deleted old"
+    assert asked == ["I want to use delete note on the notes server (title: old). Okay?"]
+    answer["yes"] = False
+    assert registry.call("mcp_notes_delete_note", {"title": "x"}) == "The user declined."
+    answer["yes"] = True
+    assert registry.call("mcp_notes_secret", {}) == "s3cret"        # ${VAR} filled in from the environment
+    assert registry.call("mcp_notes_explode", {}).startswith("Error:")
+
+    # a changed config restarts the server; removing it takes its tools away
+    text = paths.config_file().read_text(encoding="utf-8").replace("[mcp.servers.notes]", "[mcp.servers.notes]\nconfirm = \"always\"")
+    paths.config_file().write_text(text, encoding="utf-8")
+    manager.apply()
+    manager.wait_until_ready()
+    asked.clear()
+    assert registry.call("mcp_notes_add", {"a": 1, "b": 1}) == "2" and len(asked) == 1
+    manager.stop_all()
+    assert not [n for n in registry.names() if n.startswith("mcp_")]
+
+
+def test_mcp_broken_servers_are_reported_not_fatal(mcp):
+    from friday.core import mcp_client
+
+    manager, _, _ = mcp
+    _add_mcp('[mcp.servers.missing]\ncommand = "friday-no-such-command-xyz"\n'
+             '[mcp.servers.away]\nurl = "http://127.0.0.1:9/mcp"\n'
+             '[mcp.servers.both]\ncommand = "x"\nurl = "http://x"\n')
+    manager.apply()
+    manager.wait_until_ready()
+    status = manager.status()
+    assert status["missing"]["status"] == "error" and "not found" in status["missing"]["error"]
+    assert status["away"]["status"] == "error" and "reach" in status["away"]["error"]
+    assert "both" not in status
+    shown = {s["name"]: s for s in settings.mcp_state()}
+    assert shown["both"]["status"] == "error" and "not both" in shown["both"]["error"]
+
+
+def test_mcp_http_server(mcp):
+    import socket
+    import subprocess
+    import time
+
+    manager, _, _ = mcp
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    proc = subprocess.Popen([sys.executable, str(MCP_SERVER), "http", str(port)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        _add_mcp(f'[mcp.servers.web]\nurl = "http://127.0.0.1:{port}/mcp"\nheaders = {{ X-Test = "1" }}')
+        manager.apply()
+        manager.wait_until_ready()
+        from friday.core.tools import registry
+
+        assert manager.status()["web"]["status"] == "connected"
+        assert registry.call("mcp_web_add", {"a": 20, "b": 22}) == "42"
+    finally:
+        manager.stop_all()
+        proc.terminate()
+        proc.wait(10)
+
+
+def test_mcp_settings_round_trip_keeps_env(mcp):
+    _add_mcp('[mcp.servers.files]\ncommand = "npx"\nargs = ["-y", "server-filesystem", "/tmp"]\n'
+             'env = { TOKEN = "${MY_TOKEN}" }  # keep me\n')
+    state = settings.get_state()
+    assert state["mcp_servers"][0]["target"] == "npx -y server-filesystem /tmp"
+    servers = [dict(state["mcp_servers"][0], enabled=False, confirm="always"),
+               {"name": "remote", "target": "https://example.com/mcp", "enabled": True, "confirm": "destructive"}]
+    ok, message = settings.save(dict(state, api_key="", mcp_servers=servers))
+    assert ok, message
+    data = config.read_config()["mcp"]["servers"]
+    assert data["files"]["enabled"] is False and data["files"]["confirm"] == "always"
+    assert data["files"]["env"] == {"TOKEN": "${MY_TOKEN}"} and data["files"]["args"] == ["-y", "server-filesystem", "/tmp"]
+    assert data["remote"] == {"url": "https://example.com/mcp", "enabled": True, "confirm": "destructive"}
+    assert "# keep me" in paths.config_file().read_text(encoding="utf-8")
+
+    ok, _ = settings.save(dict(state, api_key="", mcp_servers=[dict(servers[1], target="uvx other-server --flag")]))
+    assert ok
+    data = config.read_config()["mcp"]["servers"]
+    assert list(data) == ["remote"] and data["remote"]["command"] == "uvx" and "url" not in data["remote"]
+    for bad, why in (([{"name": "a", "target": ""}], "command"), ([{"name": "a b", "target": "x"}], "Names"),
+                     ([{"name": "a", "target": "x"}, {"name": "A", "target": "y"}], "two"),
+                     ([{"name": "a", "target": 'x "unclosed'}], "quotes")):
+        ok, message = settings.save(dict(state, api_key="", mcp_servers=bad))
+        assert not ok and why in message, message

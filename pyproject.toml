@@ -26,6 +26,7 @@ dependencies = [
     "onnxruntime>=1.24 ; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "kokoro-onnx>=0.6.1",
     "ddgs>=9.0",
+    "mcp>=2.3",
 ]
 
 [project.scripts]

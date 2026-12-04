@@ -13,7 +13,7 @@ from pathlib import Path
 import tomlkit
 
 from friday import assets, autostart
-from friday.core import audio, config, paths, personality, tts_engines, updates
+from friday.core import audio, config, mcp_client, paths, personality, tts_engines, updates
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -77,6 +77,8 @@ def get_state() -> dict:
         "autostart": autostart.is_enabled(),
         "update_check": bool(updates.settings(data)["check"]),
         "update": updates.pending() or {},
+        "mcp_servers": mcp_state(data),
+        "mcp_confirm_modes": list(mcp_client.CONFIRM_MODES),
         "stt_models": STT_MODELS,
         "stt_languages": STT_LANGUAGES,
         "text_bar_modes": list(config.TEXT_BAR_MODES),
@@ -212,6 +214,81 @@ def _set_env_var(name: str, value: str) -> None:
         out.append(f"{name}={value}")
     _write_atomic(path, "\n".join(out) + "\n", mode=0o600)
     os.environ[name] = value  # take effect now (real env was set by load_env with setdefault)
+
+
+def mcp_state(data: dict | None = None) -> list[dict]:
+    """The configured MCP servers and how each is doing, for Settings > MCP."""
+    running = mcp_client.manager.status()
+    out = []
+    for name, spec in mcp_client.server_specs(data).items():
+        problem = mcp_client.spec_error(name, spec)
+        live = running.get(name, {})
+        if problem:
+            status, detail = "error", problem
+        elif not spec["enabled"]:
+            status, detail = "off", ""
+        else:
+            status, detail = live.get("status", "not started"), live.get("error", "")
+        out.append({"name": name, "target": mcp_client.target_text(spec), "enabled": spec["enabled"],
+                    "confirm": spec["confirm"], "status": status, "error": detail, "tools": live.get("tools", 0)})
+    return out
+
+
+def _parse_mcp(raw) -> list[dict] | str:
+    """Servers from the Settings window: [{name, target, enabled, confirm}]. Returns them, or an error."""
+    if not isinstance(raw, list):
+        return "The MCP server list is malformed."
+    servers, seen = [], set()
+    for item in raw:
+        if not isinstance(item, dict):
+            return "The MCP server list is malformed."
+        name = str(item.get("name", "")).strip()
+        target = str(item.get("target", "")).strip()
+        if name.lower() in seen:
+            return f"There are two MCP servers called '{name}'."
+        seen.add(name.lower())
+        try:
+            spec = mcp_client.parse_target(target)
+        except ValueError:
+            return f"I can't read the command for '{name}' (check the quotes)."
+        problem = mcp_client.spec_error(name, spec)
+        if problem:
+            return f"MCP server '{name or '(no name)'}': {problem}"
+        enabled = item.get("enabled", True)
+        enabled = enabled if isinstance(enabled, bool) else str(enabled).lower() in ("true", "1", "yes")
+        confirm = str(item.get("confirm", "destructive"))
+        if confirm not in mcp_client.CONFIRM_MODES:
+            return f"MCP server '{name}': confirm must be one of {', '.join(mcp_client.CONFIRM_MODES)}."
+        servers.append({"name": name, "spec": spec, "target": target, "enabled": enabled, "confirm": confirm})
+    return servers
+
+
+def _write_mcp(doc, servers: list[dict]) -> None:
+    """Update [mcp.servers.*] in place: other keys of a server (env, headers) and comments are kept."""
+    mine = _table(doc, "mcp")
+    if "servers" not in mine:
+        mine["servers"] = tomlkit.table(is_super_table=True)
+    table = mine["servers"]
+    wanted = {s["name"]: s for s in servers}
+    for name in [n for n in table if n not in wanted]:
+        del table[name]
+    for name, server in wanted.items():
+        if name not in table:
+            table[name] = tomlkit.table()
+        entry = table[name]
+        old = mcp_client.server_specs({"mcp": {"servers": {name: dict(entry)}}}).get(name, {})
+        if not old or mcp_client.target_text(old) != server["target"]:
+            spec = server["spec"]
+            for key in ("url", "command", "args"):
+                if key in entry:
+                    del entry[key]
+            if spec["url"]:
+                entry["url"] = spec["url"]
+            else:
+                entry["command"] = spec["command"]
+                entry["args"] = spec["args"]
+        entry["enabled"] = server["enabled"]
+        entry["confirm"] = server["confirm"]
 
 
 def _table(doc, name: str):
@@ -358,6 +435,9 @@ def save(values: dict) -> tuple[bool, str]:
     barge_in = barge_in if isinstance(barge_in, bool) else str(barge_in).lower() in ("true", "1", "yes")
     update_check = values.get("update_check", current["update_check"])
     update_check = update_check if isinstance(update_check, bool) else str(update_check).lower() in ("true", "1", "yes")
+    mcp_servers = _parse_mcp(values["mcp_servers"]) if "mcp_servers" in values else None
+    if isinstance(mcp_servers, str):
+        return False, mcp_servers
     want_autostart = values.get("autostart", current["autostart"])
     want_autostart = want_autostart if isinstance(want_autostart, bool) else str(want_autostart).lower() in ("true", "1", "yes")
 
@@ -387,6 +467,8 @@ def save(values: dict) -> tuple[bool, str]:
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     voice["barge_in"] = barge_in
     _table(doc, "updates")["check"] = update_check
+    if mcp_servers is not None:
+        _write_mcp(doc, mcp_servers)
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:
         _set_env_var(key_env, api_key)

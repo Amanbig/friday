@@ -30,6 +30,22 @@ length = "normal"       # brief | normal | chatty
 [updates]
 check = true          # once a day, tell me when a new version is on GitHub Releases (packaged installs only)
 
+[mcp]
+# MCP servers give Friday more tools. Add them in Settings > MCP, or here. Each server has
+#   enabled = true            Friday may use its tools
+#   confirm = "destructive"   ask before tools the server doesn't mark as read-only or harmless
+#             "always"        ask before every tool
+# ${VAR} in env, headers or args is read from your environment or .env (keep tokens there).
+#
+# [mcp.servers.files]                      # a local server that Friday starts
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "~/Documents"]
+# env = { SOME_KEY = "${SOME_KEY}" }
+#
+# [mcp.servers.remote]                     # a server on the network (Streamable HTTP)
+# url = "https://example.com/mcp"
+# headers = { Authorization = "Bearer ${REMOTE_TOKEN}" }
+
 [ui]
 text_bar = "always"                     # always | hotkey | hidden
 text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "hotkey"
