@@ -146,28 +146,55 @@ def run() -> int:
         return "search libraries present"
 
     def mcp():
-        """The MCP SDK is bundled and works: list and call a tool on a server inside this process."""
-        import asyncio
+        """The MCP client works the way users use it: Friday starts a server process and talks to it over
+        stdio, and connects to one over HTTP. The server is this same program in its test-server mode."""
+        import socket
+        import subprocess
+        import time
 
-        from mcp import Client
-        from mcp.client.stdio import stdio_client  # noqa: F401  (the transports Friday uses)
-        from mcp.client.streamable_http import streamable_http_client  # noqa: F401
-        from mcp.server.mcpserver import MCPServer
+        from friday.core import mcp_client
+        from friday.core.tools import registry
 
-        server = MCPServer("selftest")
-
-        @server.tool()
-        def double(n: int) -> str:
-            """Double."""
-            return str(n * 2)
-
-        async def go() -> str:
-            async with Client(server) as client:
-                assert [t.name for t in (await client.list_tools()).tools] == ["double"]
-                return (await client.call_tool("double", {"n": 21})).content[0].text
-
-        assert asyncio.run(go()) == "42"
-        return "client and transports present"
+        command = _self_command("--mcp-test-server")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        http = subprocess.Popen(command + ["http", str(port)], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        manager = mcp_client.Manager()
+        old_data = os.environ.get("FRIDAY_DATA_DIR")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.environ["FRIDAY_DATA_DIR"] = tmp  # the server's log file goes here, not into the user's data
+                end = time.monotonic() + 60
+                while time.monotonic() < end:
+                    try:
+                        socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                        break
+                    except OSError:
+                        time.sleep(0.2)
+                servers = {"stdio": {"command": command[0], "args": command[1:]},
+                           "http": {"url": f"http://127.0.0.1:{port}/mcp"}}
+                manager.apply({"mcp": {"servers": servers}})
+                manager.wait_until_ready(90)
+                status = manager.status()
+                for name in servers:
+                    assert status[name]["status"] == "connected", f"{name}: {status[name]['error'] or status[name]}"
+                    result = registry.call(f"mcp_{name}_double", {"n": 21})
+                    assert result == "42", f"{name}: {result}"
+                manager.stop_all()
+        finally:
+            manager.stop_all()
+            http.terminate()
+            try:
+                http.wait(10)
+            except subprocess.TimeoutExpired:
+                http.kill()
+            if old_data is None:
+                os.environ.pop("FRIDAY_DATA_DIR", None)
+            else:
+                os.environ["FRIDAY_DATA_DIR"] = old_data
+        return "stdio and HTTP servers answer"
 
     def screen():
         import mss  # noqa: F401
@@ -200,3 +227,51 @@ def run() -> int:
 
 if __name__ == "__main__":
     sys.exit(run())
+
+
+def _self_command(*args: str) -> list[str]:
+    """How to run this program again: the packaged executable, or Python with the source checkout."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, *args]
+    return [sys.executable, "-m", "friday.cli", *args]
+
+
+def mcp_test_server(argv: list[str]) -> int:
+    """`friday --mcp-test-server [http PORT]`: a one-tool MCP server for --selftest."""
+    from mcp.server.mcpserver import MCPServer
+    from mcp.types import ToolAnnotations
+
+    server = MCPServer("friday-selftest")
+
+    @server.tool(annotations=ToolAnnotations(read_only_hint=True))  # read-only: runs without asking
+    def double(n: int) -> str:
+        """Double a number."""
+        return str(n * 2)
+
+    if argv[:1] == ["http"]:
+        server.run("streamable-http", host="127.0.0.1", port=int(argv[1]))
+        return 0
+    if sys.stdin is not None and sys.stdout is not None:
+        server.run()
+        return 0
+    # A windowed Windows build: Python found no console streams, but the parent passed pipes. Use them directly.
+    import ctypes
+    import io
+    import msvcrt
+
+    import anyio
+    from mcp.server.stdio import stdio_server
+
+    kernel32 = ctypes.windll.kernel32
+    raw_in = os.fdopen(msvcrt.open_osfhandle(kernel32.GetStdHandle(-10), os.O_RDONLY), "rb", buffering=0)
+    raw_out = os.fdopen(msvcrt.open_osfhandle(kernel32.GetStdHandle(-11), 0), "wb", buffering=0)
+    stdin = anyio.wrap_file(io.TextIOWrapper(raw_in, encoding="utf-8"))
+    stdout = anyio.wrap_file(io.TextIOWrapper(raw_out, encoding="utf-8", write_through=True))
+    low = server._lowlevel_server  # noqa: SLF001  (MCPServer.run() has no way to pass streams)
+
+    async def serve() -> None:
+        async with stdio_server(stdin, stdout) as (read, write):
+            await low.run(read, write, low.create_initialization_options())
+
+    anyio.run(serve)
+    return 0

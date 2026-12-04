@@ -80,6 +80,11 @@ def main() -> int:
         sandbox_runner.main(sys.argv[2:])
         return 0
 
+    if len(sys.argv) > 1 and sys.argv[1] == "--mcp-test-server":  # internal: a tiny MCP server for --selftest
+        from friday import selftest
+
+        return selftest.mcp_test_server(sys.argv[2:])
+
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":  # checks this install; used by CI on packaged builds
         from friday import selftest
 
