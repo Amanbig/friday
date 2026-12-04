@@ -1,0 +1,108 @@
+"""Streaming replies: rebuild the model's message from streamed pieces, and cut its text into sentences that can be
+spoken while the rest is still arriving.
+
+What has to survive streaming, because later requests must send it back (see brain.py):
+  - tool calls, which arrive as pieces of the name and arguments, per call index
+  - Gemini's thought signatures (extra_content on a tool call)
+  - DeepSeek's reasoning_content and OpenRouter's reasoning_details
+"""
+from __future__ import annotations
+
+import re
+import threading
+from types import SimpleNamespace as NS
+from typing import Any, Callable, Iterable
+
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+")
+MIN_SENTENCE = 12  # very short pieces ("Sure.") are joined to the next sentence so speech doesn't sound choppy
+
+
+class SentenceSplitter:
+    """Feed text as it streams in; get back complete sentences."""
+
+    def __init__(self) -> None:
+        self._buffer = ""
+
+    def feed(self, text: str) -> list[str]:
+        self._buffer += text
+        out: list[str] = []
+        start = 0
+        for match in _SENTENCE_END.finditer(self._buffer):
+            sentence = self._buffer[start:match.end()].strip()
+            if len(sentence) < MIN_SENTENCE:
+                continue  # keep it, join it to the next one
+            out.append(sentence)
+            start = match.end()
+        self._buffer = self._buffer[start:]
+        return out
+
+    def flush(self) -> str | None:
+        rest, self._buffer = self._buffer.strip(), ""
+        return rest or None
+
+
+def _extra(obj: Any, name: str) -> Any:
+    value = getattr(obj, name, None)
+    if value is None:
+        value = (getattr(obj, "model_extra", None) or {}).get(name)
+    return value
+
+
+def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.Event) -> NS:
+    """Read a streamed chat completion. Calls on_text with each piece of the reply's text, and returns a message
+    shaped like a non-streamed one (content, tool_calls, and the provider extras)."""
+    content: list[str] = []
+    reasoning: list[str] = []
+    details: list = []
+    calls: dict[int, dict] = {}
+    try:
+        for chunk in stream:
+            if cancel.is_set():
+                break
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue  # e.g. a usage-only chunk
+            delta = choices[0].delta
+            if delta is None:
+                continue
+            if delta.content:
+                content.append(delta.content)
+                on_text(delta.content)
+            piece = _extra(delta, "reasoning_content")
+            if isinstance(piece, str):
+                reasoning.append(piece)
+            more = _extra(delta, "reasoning_details")
+            if isinstance(more, list):
+                details.extend(more)
+            for position, tc in enumerate(getattr(delta, "tool_calls", None) or []):
+                index = tc.index if getattr(tc, "index", None) is not None else position
+                call = calls.setdefault(index, {"id": None, "name": "", "arguments": "", "extra": {}})
+                if tc.id:
+                    call["id"] = tc.id
+                fn = getattr(tc, "function", None)
+                if fn is not None:
+                    if fn.name and fn.name != call["name"]:  # usually sent once; some providers repeat it
+                        call["name"] = fn.name if not call["name"] else call["name"] + fn.name
+                    if fn.arguments:
+                        call["arguments"] += fn.arguments
+                extra_content = _extra(tc, "extra_content")
+                if extra_content:
+                    call["extra"]["extra_content"] = extra_content
+    finally:
+        close = getattr(stream, "close", None)
+        if callable(close):
+            try:
+                close()
+            except Exception:
+                pass
+    tool_calls = [
+        NS(id=c["id"] or f"call_{i}", type="function", function=NS(name=c["name"], arguments=c["arguments"]),
+           model_extra=c["extra"])
+        for i, c in sorted(calls.items())
+    ] or None
+    extras = {}
+    if reasoning:
+        extras["reasoning_content"] = "".join(reasoning)
+    if details:
+        extras["reasoning_details"] = details
+    return NS(content="".join(content) or None, tool_calls=tool_calls, model_extra=extras)

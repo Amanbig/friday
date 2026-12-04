@@ -30,6 +30,9 @@ class Assistant:
         self.voice_input = None
         self._speak_replies = True
         self._voice_key = None  # (engine, voice) currently in use
+        self._turn = 0           # each request gets a number; sentences from older or interrupted turns are dropped
+        self._quiet_turn = -1
+        self._turn_lock = threading.Lock()
         hotkey.start()
 
         voice = config.voice_settings()
@@ -55,6 +58,11 @@ class Assistant:
         self.reload()
         events.bus.subscribe("user_text", self.submit)  # text typed into the HUD
         events.bus.subscribe("announce", self._announce)  # timers and other things Friday says unprompted
+        # Interrupted ("Friday", "stop", a new typed command): don't speak the rest of the reply still streaming.
+        # An answer to a yes/no question only cuts the question short; the reply after it is still spoken.
+        for topic in ("hush", "stop"):
+            events.bus.subscribe(topic, lambda reason=None: None if reason == "answered"
+                                 else setattr(self, "_quiet_turn", self._turn))
         # Off the GUI thread: reconfiguring waits for any request that is still running.
         events.bus.subscribe("settings_saved", lambda _=None: threading.Thread(
             target=self._on_settings_saved, daemon=True, name="settings").start())
@@ -154,17 +162,37 @@ class Assistant:
         threading.Thread(target=self.handle, args=(text,), daemon=True, name="command").start()
 
     def handle(self, text: str) -> str:
+        with self._turn_lock:
+            self._turn += 1
+            turn = self._turn
         events.bus.publish("transcript", text)
+        shown: list[str] = []
+
+        def on_sentence(sentence: str) -> None:
+            """A sentence of the reply, while the rest is still being written."""
+            if turn != self._turn or turn == self._quiet_turn:
+                return  # a newer request, or the user interrupted
+            if self.tts and self._speak_replies:
+                self.tts.say(sentence)
+            else:
+                shown.append(sentence)
+                events.bus.publish("transcript", " ".join(shown))
+
+        spoken = False
         try:
             if self.brain is None:
                 reply = NO_LLM
                 events.bus.publish("open_settings", None)
             else:
-                reply = self.brain.respond(text)
+                reply = self.brain.respond(text, on_sentence=on_sentence)
+                spoken = self.brain.final_spoken
         except Exception as exc:  # respond() handles its own errors; this is the last line of defence
             reply = errors.report("command", exc)
-        events.bus.publish("state", events.IDLE)
+        if not events.speaking.is_set():
+            events.bus.publish("state", events.IDLE)
         print(f"[friday] {reply}", flush=True)
+        if spoken or turn == self._quiet_turn or turn != self._turn:
+            return reply  # already said sentence by sentence, or interrupted
         if self.tts and self._speak_replies:
             self.tts.say(reply)
         else:

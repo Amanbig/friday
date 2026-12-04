@@ -4,10 +4,10 @@ from __future__ import annotations
 import json
 import threading
 import time
-from typing import Any
+from typing import Any, Callable
 
 from friday.core import events
-from friday.core import errors, feedback
+from friday.core import errors, feedback, streaming
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT, environment
@@ -48,6 +48,10 @@ class Brain:
         self.history: list[dict] = []
         self._lock = threading.Lock()  # one request at a time
         self._cancel = threading.Event()
+        self._stream_ok = True    # turned off for the session if the provider refuses streamed replies
+        self._on_sentence: Callable[[str], None] | None = None
+        self._spoken_now = False  # whether the current model message has been spoken while it streamed
+        self.final_spoken = False  # whether the last reply was already spoken while it streamed
         self._gap = 0.0           # seconds between requests; grows after a rate limit, shrinks after successes
         self._last_request = 0.0
         events.bus.subscribe("stop", lambda _=None: self.cancel())
@@ -66,8 +70,13 @@ class Brain:
             self.client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=LLM_TIMEOUT_S,
                                  max_retries=LLM_RETRIES)
 
-    def respond(self, text: str) -> str:
+    def respond(self, text: str, on_sentence: Callable[[str], None] | None = None) -> str:
+        """Answer one request. With on_sentence, the reply is streamed and each sentence is handed over as soon as
+        it is complete, so it can be spoken while the rest is still being written; final_spoken then says whether
+        the reply was already delivered that way."""
         with self._lock:
+            self._on_sentence = on_sentence
+            self.final_spoken = False
             self._cancel.clear()
             start = len(self.history)
             try:
@@ -152,6 +161,7 @@ class Brain:
             self.history.append(entry)
 
             if not msg.tool_calls:
+                self.final_spoken = self._spoken_now
                 return (msg.content or "").strip() or "Done."
 
             for tc in msg.tool_calls:
@@ -226,10 +236,12 @@ class Brain:
         """Call the model on a worker thread so Stop takes effect at once instead of after the request ends."""
         box: dict = {}
         done = threading.Event()
+        self._spoken_now = False
+        stream = self._on_sentence is not None and self._stream_ok and self.config.stream
 
         def call() -> None:
             try:
-                box["msg"] = self.client.chat.completions.create(**kwargs).choices[0].message
+                box["msg"] = self._streamed(kwargs) if stream else self.client.chat.completions.create(**kwargs).choices[0].message
             except BaseException as exc:  # re-raised on the caller's thread
                 box["error"] = exc
             finally:
@@ -242,6 +254,41 @@ class Brain:
         if "error" in box:
             raise box["error"]
         return box["msg"]
+
+    def _streamed(self, kwargs: dict):
+        """Ask for a streamed reply and hand each finished sentence to the listener as it arrives."""
+        import openai
+
+        try:
+            response = self.client.chat.completions.create(**kwargs, stream=True)
+        except openai.BadRequestError as exc:
+            if "stream" not in errors.provider_message(exc).lower():
+                raise
+            self._stream_ok = False  # this provider or model won't stream: ask normally from now on
+            errors.log_info(f"{self.config.provider}/{self.config.model} refused streaming; using normal replies")
+            return self.client.chat.completions.create(**kwargs).choices[0].message
+        if hasattr(response, "choices"):  # a client that ignored stream=True and answered in one piece
+            return response.choices[0].message
+        splitter = streaming.SentenceSplitter()
+
+        def on_text(piece: str) -> None:
+            for sentence in splitter.feed(piece):
+                self._say(sentence)
+
+        message = streaming.collect(response, on_text, self._cancel)
+        rest = splitter.flush()
+        if rest and not self._cancel.is_set():
+            self._say(rest)
+        return message
+
+    def _say(self, sentence: str) -> None:
+        if self._on_sentence is None or self._cancel.is_set():
+            return
+        self._spoken_now = True
+        try:
+            self._on_sentence(sentence)
+        except Exception as exc:  # speaking must never break the reply itself
+            errors.report("speech output", exc, show=False)
 
     def _record_call(self, name: str, arguments: str, result: str) -> None:
         """Keep successful, non-meta tool calls so they can be saved as a skill."""

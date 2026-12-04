@@ -5,6 +5,7 @@
 [llm]
 provider = "ollama"   # ollama | lmstudio | openai | groq | openrouter | gemini | mistral | deepseek
 max_tool_rounds = 8
+stream = true         # start speaking while the reply is still being written (falls back if a provider can't)
 # system_prompt = """..."""   # leave unset to use the built-in prompt (editable in Settings)
 
 [control]

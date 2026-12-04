@@ -171,7 +171,7 @@ class Confirmation:
         self._event.set()
         from friday.core import events
 
-        events.bus.publish("hush", None)  # answered: no need to finish asking
+        events.bus.publish("hush", "answered")  # answered: stop asking, but the task (and its reply) carries on
         return True
 
 

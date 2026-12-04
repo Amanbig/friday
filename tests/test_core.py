@@ -1021,7 +1021,7 @@ def test_answering_while_she_asks_cuts_the_question_short(bus_log):
     time.sleep(0.5)
     vi._handle("Yes.", during_speech=True)
     asker.join(6)
-    assert answer["v"] is True and ("hush", None) in bus_log
+    assert answer["v"] is True and ("hush", "answered") in bus_log
 
 
 def test_typing_while_she_talks_stops_her(bus_log):
@@ -1047,7 +1047,7 @@ def test_typing_while_she_talks_stops_her(bus_log):
         time.sleep(0.4)
         a.submit("yes")  # typed answer
         asker.join(6)
-        assert answer["v"] is True and ("hush", None) in bus_log
+        assert answer["v"] is True and ("hush", "answered") in bus_log
     finally:
         events.speaking.clear()
 
@@ -1133,3 +1133,197 @@ def test_barge_in_setting_round_trip(isolated_home):
     assert settings.get_state()["barge_in"] is True
     assert settings.save({"barge_in": False})[0]
     assert config.voice_settings()["barge_in"] is False and settings.get_state()["barge_in"] is False
+
+
+# ---- streamed replies ------------------------------------------------------------------------------------
+class _StreamServer:
+    """An OpenAI-style server that streams replies (server-sent events). `script` is a list of replies; each is
+    a list of (delay_seconds, delta) pieces. `check(body)` may return an error message to refuse a request."""
+
+    def __init__(self, script, check=None, refuse_stream=False):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        self.script, self.requests = list(script), []
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.requests.append(body)
+                problem = check(body) if check else None
+                if problem or (refuse_stream and body.get("stream")):
+                    message = problem or "Streaming is not supported for this model."
+                    return self._json(400, {"error": {"message": message}})
+                pieces = outer.script.pop(0)
+                if not body.get("stream"):  # assemble a normal reply
+                    msg = {"role": "assistant", "content": "".join(d.get("content", "") for _, d in pieces) or None}
+                    return self._json(200, {"id": "x", "object": "chat.completion", "created": 0, "model": "m",
+                                            "choices": [{"index": 0, "finish_reason": "stop", "message": msg}]})
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for delay, delta in pieces:
+                    __import__("time").sleep(delay)
+                    chunk = {"id": "x", "object": "chat.completion.chunk", "created": 0, "model": "m",
+                             "choices": [{"index": 0, "delta": delta, "finish_reason": None}]}
+                    self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
+                    self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n")
+
+            def _json(self, code, payload):
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+
+    def brain(self, registry=None):
+        from openai import OpenAI
+
+        from friday.core.brain import Brain
+        from friday.core.config import LLMConfig
+        from friday.core.skills import SkillStore
+
+        mem = Memory(":memory:")
+        return Brain(LLMConfig("p", self.url, "m", "k", 8), registry or ToolRegistry(),
+                     client=OpenAI(base_url=self.url, api_key="k", max_retries=0), memory=mem, skills=SkillStore(mem))
+
+    def close(self):
+        self.server.shutdown()
+
+
+def test_first_sentence_is_spoken_before_the_reply_ends():
+    import time
+
+    words = "Good evening, sir. The forecast is clear all week. I have also tidied your downloads folder."
+    server = _StreamServer([[(0.25, {"content": w + " "}) for w in words.split()]])
+    try:
+        heard, start = [], time.time()
+        reply = server.brain().respond("hi", on_sentence=lambda s: heard.append((time.time() - start, s)))
+        total = time.time() - start
+        assert reply.startswith("Good evening, sir.")
+        assert [s for _, s in heard] == ["Good evening, sir.", "The forecast is clear all week.",
+                                         "I have also tidied your downloads folder."]
+        assert heard[0][0] < total / 3  # spoken after about a quarter of the time the whole reply took
+    finally:
+        server.close()
+
+
+def test_streamed_tool_calls_and_signatures_survive():
+    reg = ToolRegistry()
+
+    @reg.register
+    def weather(city: str) -> str:
+        """Weather."""
+        return f"Sunny in {city}"
+
+    call_pieces = [
+        (0, {"role": "assistant", "content": "Let me check. "}),
+        (0, {"tool_calls": [{"index": 0, "id": "call_9", "type": "function",
+                             "function": {"name": "weather", "arguments": ""},
+                             "extra_content": {"google": {"thought_signature": "sig-7"}}}]}),
+        (0, {"tool_calls": [{"index": 0, "function": {"arguments": '{"ci'}}]}),
+        (0, {"tool_calls": [{"index": 0, "function": {"arguments": 'ty": "Oslo"}'}}]}),
+    ]
+
+    def needs_signature(body):
+        calls = [m for m in body["messages"] if m.get("tool_calls")]
+        if calls and calls[0]["tool_calls"][0].get("extra_content", {}).get("google", {}).get("thought_signature") != "sig-7":
+            return "Function call is missing a thought_signature in functionCall parts."
+        return None
+
+    server = _StreamServer([call_pieces, [(0, {"content": "It is sunny in Oslo."})]], check=needs_signature)
+    try:
+        heard = []
+        brain = server.brain(reg)
+        assert brain.respond("weather in oslo?", on_sentence=heard.append) == "It is sunny in Oslo."
+        assert heard == ["Let me check.", "It is sunny in Oslo."] and brain.final_spoken
+        tool_msg = [m for m in server.requests[1]["messages"] if m["role"] == "tool"][0]
+        assert tool_msg["content"] == "Sunny in Oslo"
+    finally:
+        server.close()
+
+
+def test_streamed_deepseek_reasoning_is_sent_back():
+    def needs_reasoning(body):
+        if any(m["role"] == "assistant" and not m.get("reasoning_content") for m in body["messages"]):
+            return "The reasoning_content in the thinking mode must be passed back to the API."
+        return None
+
+    turn = [(0, {"reasoning_content": "Think"}), (0, {"reasoning_content": "ing."}), (0, {"content": "Hello there, sir."})]
+    server = _StreamServer([turn, list(turn)], check=needs_reasoning)
+    try:
+        brain = server.brain()
+        brain.respond("one", on_sentence=lambda s: None)
+        assert brain.respond("two", on_sentence=lambda s: None) == "Hello there, sir."
+        assistant = [m for m in server.requests[1]["messages"] if m["role"] == "assistant"][0]
+        assert assistant["reasoning_content"] == "Thinking."
+    finally:
+        server.close()
+
+
+def test_providers_that_refuse_streaming_still_work():
+    server = _StreamServer([[(0, {"content": "Fine, sir."})], [(0, {"content": "Still fine."})]], refuse_stream=True)
+    try:
+        heard = []
+        brain = server.brain()
+        assert brain.respond("hi", on_sentence=heard.append) == "Fine, sir."
+        assert not brain.final_spoken and heard == []  # the assistant speaks it whole instead
+        assert brain.respond("again", on_sentence=heard.append) == "Still fine."
+        assert [r.get("stream", False) for r in server.requests] == [True, False, False]  # asked once, then not
+    finally:
+        server.close()
+
+
+def test_stop_halts_a_streaming_reply():
+    import threading
+
+    from friday.core import events
+
+    pieces = [(0.2, {"content": f"Sentence number {i} is here. "}) for i in range(10)]
+    server = _StreamServer([pieces])
+    try:
+        heard = []
+        threading.Timer(0.9, lambda: events.bus.publish("stop", None)).start()
+        assert server.brain().respond("talk", on_sentence=heard.append) == "Stopped."
+        assert 1 <= len(heard) <= 5  # what came before Stop, nothing after
+    finally:
+        server.close()
+
+
+def test_answer_does_not_silence_the_reply_but_interrupting_does():
+    from friday.core import events
+    from friday.core.assistant import Assistant
+
+    a = Assistant.__new__(Assistant)
+    a._turn, a._quiet_turn, a._turn_lock = 0, -1, __import__("threading").Lock()
+    a.tts, a._speak_replies = None, False
+    for topic in ("hush", "stop"):
+        events.bus.subscribe(topic, lambda reason=None: None if reason == "answered" else setattr(a, "_quiet_turn", a._turn))
+
+    class Brain:
+        final_spoken = True
+
+        def respond(self, text, on_sentence):
+            on_sentence("First part.")
+            events.bus.publish("hush", self.reason)
+            on_sentence("After the hush.")
+            return "First part. After the hush."
+
+    shown = []
+    events.bus.subscribe("transcript", shown.append)
+    a.brain = Brain()
+    a.brain.reason = "answered"  # the user answered a yes/no question
+    a.handle("do it")
+    assert "First part. After the hush." in shown
+    shown.clear()
+    a.brain.reason = None        # the user said "Friday" or typed something new
+    a.handle("do it")
+    assert "First part." in shown and not any("After the hush" in s for s in shown)

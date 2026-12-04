@@ -25,6 +25,7 @@ class LLMConfig:
     system_prompt: str = ""  # empty = use the built-in prompt
     address_as: str = "sir"
     personality: str = ""  # the personality part of the system prompt (personality.section)
+    stream: bool = True    # speak replies while they are still being written
 
 
 def ensure_user_files() -> None:
@@ -128,6 +129,7 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         model=os.environ.get("FRIDAY_MODEL", p["model"]),
         api_key=api_key,
         max_tool_rounds=int(llm.get("max_tool_rounds", 8)),
+        stream=bool(llm.get("stream", True)),
         system_prompt=str(llm.get("system_prompt", "")).strip(),
         address_as=str(voice_settings(data)["address_as"]),
         personality=personality.section(personality_settings(data), str(voice_settings(data)["address_as"])),
