@@ -1327,3 +1327,102 @@ def test_answer_does_not_silence_the_reply_but_interrupting_does():
     a.brain.reason = None        # the user said "Friday" or typed something new
     a.handle("do it")
     assert "First part." in shown and not any("After the hush" in s for s in shown)
+
+
+# ---- update notifications ----------------------------------------------------------------------------
+def test_version_ordering():
+    from friday.core import updates
+
+    assert updates.is_newer("v0.3.0", "0.2.0")
+    assert updates.is_newer("0.10.0", "0.9.1")
+    assert updates.is_newer("0.3.0", "0.3.0rc1")
+    assert updates.is_newer("0.3.1", "0.3.1.dev2")
+    assert not updates.is_newer("0.2.0", "0.2.0")
+    assert not updates.is_newer("0.2.0", "0.3.0")
+    assert not updates.is_newer("garbage", "0.1.0") and not updates.is_newer("0.3.0", "unknown")
+    assert updates.from_source("0.2.1.dev3+g1234abc") and updates.from_source("unknown")
+    assert not updates.from_source("0.2.0")
+
+
+@pytest.fixture
+def fake_github(monkeypatch):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from friday.core import updates
+
+    reply = {"status": 200, "body": {"tag_name": "v0.9.0", "html_url": updates.RELEASES_PAGE + "/tag/v0.9.0"}}
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(reply["status"])
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(reply["body"]).encode())
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(updates, "RELEASES_API", f"http://127.0.0.1:{server.server_address[1]}/latest")
+    yield reply, hits
+    server.shutdown()
+
+
+def test_update_check_finds_a_newer_release_and_caches_it(fake_github):
+    from friday.core import updates
+
+    reply, hits = fake_github
+    found = updates.check("0.2.0", now=1000)
+    assert found == {"version": "0.9.0", "url": updates.RELEASES_PAGE + "/tag/v0.9.0"}
+    assert updates.check("0.2.0", now=2000) == found and len(hits) == 1  # cached for a day
+    assert updates.check("0.9.0", now=3000) is None                     # already up to date
+    assert updates.pending("0.2.0") == found
+    assert updates.pending("0.2.0+gabc") is None                        # source checkouts aren't told
+    updates.check("0.2.0", now=1000 + updates.CHECK_EVERY_S)
+    assert len(hits) == 2
+
+
+def test_update_check_is_silent_when_private_offline_or_odd(fake_github, monkeypatch):
+    from friday.core import updates
+
+    reply, hits = fake_github
+    reply["status"], reply["body"] = 404, {"message": "Not Found"}  # private repository
+    assert updates.check("0.2.0", now=1000) is None
+    assert updates.check("0.2.0", now=2000) is None and len(hits) == 1  # a 404 still counts as checked
+    # a link that isn't this project's release page is never offered
+    reply["status"], reply["body"] = 200, {"tag_name": "v1.0.0", "html_url": "https://evil.example/x"}
+    assert updates.check("0.2.0", force=True)["url"] == updates.RELEASES_PAGE
+    reply["body"] = {"tag_name": "v2.0.0", "prerelease": True}
+    assert updates.check("0.2.0", force=True) is None
+    reply["body"] = ["not", "a", "release"]
+    assert updates.check("0.2.0", force=True) is None
+    monkeypatch.setattr(updates, "RELEASES_API", "http://127.0.0.1:9/latest")  # nothing listening: offline
+    reply["body"] = {"tag_name": "v1.0.0"}
+    assert updates.check("0.2.0", force=True) is None
+
+
+def test_update_is_announced_once_and_can_be_turned_off(fake_github, bus_log):
+    from friday.core import events, updates
+
+    said = []
+    events.bus.subscribe("announce", said.append)
+    try:
+        config.ensure_user_files()
+        assert updates.check_and_announce("0.2.0+gabc") is None   # running from source: no check at all
+        assert updates.check_and_announce("0.2.0")["version"] == "0.9.0"
+        updates.check_and_announce("0.2.0")
+        assert said == ["Friday 0.9.0 is available. The download link is in Settings."]
+        state = settings.get_state()
+        assert state["update_check"] is True
+        values = dict(state, update_check=False, api_key="")
+        ok, message = settings.save(values)
+        assert ok, message
+        assert settings.get_state()["update_check"] is False
+        updates._cache_file().unlink()
+        assert updates.check_and_announce("0.2.0") is None and len(said) == 1
+    finally:
+        events.bus.unsubscribe("announce", said.append)

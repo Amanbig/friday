@@ -13,7 +13,7 @@ from pathlib import Path
 import tomlkit
 
 from friday import assets, autostart
-from friday.core import audio, config, paths, personality, tts_engines
+from friday.core import audio, config, paths, personality, tts_engines, updates
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -75,6 +75,8 @@ def get_state() -> dict:
         "input_devices": audio.list_devices("input"),
         "output_devices": audio.list_devices("output"),
         "autostart": autostart.is_enabled(),
+        "update_check": bool(updates.settings(data)["check"]),
+        "update": updates.pending() or {},
         "stt_models": STT_MODELS,
         "stt_languages": STT_LANGUAGES,
         "text_bar_modes": list(config.TEXT_BAR_MODES),
@@ -354,6 +356,8 @@ def save(values: dict) -> tuple[bool, str]:
         devices[kind] = name
     barge_in = values.get("barge_in", current["barge_in"])
     barge_in = barge_in if isinstance(barge_in, bool) else str(barge_in).lower() in ("true", "1", "yes")
+    update_check = values.get("update_check", current["update_check"])
+    update_check = update_check if isinstance(update_check, bool) else str(update_check).lower() in ("true", "1", "yes")
     want_autostart = values.get("autostart", current["autostart"])
     want_autostart = want_autostart if isinstance(want_autostart, bool) else str(want_autostart).lower() in ("true", "1", "yes")
 
@@ -382,6 +386,7 @@ def save(values: dict) -> tuple[bool, str]:
     voice["address_as"] = address_as
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     voice["barge_in"] = barge_in
+    _table(doc, "updates")["check"] = update_check
     _write_atomic(path, tomlkit.dumps(doc))
     if api_key and key_env:
         _set_env_var(key_env, api_key)

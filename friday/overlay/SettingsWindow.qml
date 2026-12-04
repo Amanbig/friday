@@ -114,6 +114,7 @@ ApplicationWindow {
         outBox.model = deviceModel(info.output_devices, info.output_device)
         outBox.currentIndex = info.output_device === "" ? 0 : outBox.model.indexOf(info.output_device)
         autostartSwitch.checked = info.autostart
+        updateSwitch.checked = info.update_check
         bargeSwitch.checked = info.barge_in
 
         barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
@@ -403,6 +404,8 @@ ApplicationWindow {
                 Field { id: stopKeyField; objectName: "stopKeyField" }
                 Hint { text: "Leave a shortcut empty to turn it off. Shortcuts apply right after you save." }
                 Switch { id: autostartSwitch; objectName: "autostartSwitch"; text: "Start Friday when I log in"; Layout.topMargin: 12 }
+                Switch { id: updateSwitch; objectName: "updateSwitch"; text: "Tell me when a new version is out" }
+                Hint { text: "Checks GitHub Releases once a day. Nothing is downloaded or installed for you." }
                 Item { Layout.fillHeight: true }
             }
             }
@@ -565,6 +568,7 @@ ApplicationWindow {
                         input_device: deviceValue(inBox),
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,
+                        update_check: updateSwitch.checked,
                         barge_in: bargeSwitch.checked,
                         text_bar: info.text_bar_modes[barBox.currentIndex],
                         text_bar_hotkey: barKeyField.text,
@@ -582,6 +586,19 @@ ApplicationWindow {
                     }
                 }
             }
+        }
+
+        Label {
+            objectName: "updateLink"
+            Layout.fillWidth: true
+            visible: !!(info.update && info.update.version)
+            text: visible ? "Friday " + info.update.version + " is available: <a href=\"" + info.update.url
+                            + "\" style=\"color:#7db8ff\">download it</a>" : ""
+            textFormat: Text.RichText
+            color: "#8fb4dd"
+            font.pixelSize: 12
+            onLinkActivated: function (link) { Qt.openUrlExternally(link) }
+            MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
 
         Label {

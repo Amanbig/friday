@@ -68,6 +68,9 @@ class Assistant:
             target=self._on_settings_saved, daemon=True, name="settings").start())
         if self.tts and self.brain and self._speak_replies:
             self.tts.say(greeting(config.voice_settings()["address_as"], settings=config.personality_settings()))
+        from friday.core import updates
+
+        updates.start_background_check()
 
     # ---- configuration ---------------------------------------------------
     def reload(self) -> bool:

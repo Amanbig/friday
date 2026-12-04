@@ -324,7 +324,11 @@ Picking a preset fills in its description, which you can edit. Editing it makes 
 
 **Change the system prompt.** Settings > Prompt. This is how Friday operates: using tools, working on the computer, and safety. Tone and humour are not here; they come from the personality, which is added after it. "Reset to default" restores the built-in one, and the built-in prompt keeps improving with updates only while you haven't customised it. If you rewrite it, keep the sentences about tools, `remember`, `save_skill` and `create_tool`, or Friday may stop using them. Either way, Friday adds facts about your computer to every request (OS, shell, installed package managers, home folder and the time), so the model picks commands that fit your system.
 
-**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`).
+**Update notifications.** Once a day, a packaged install asks GitHub Releases whether a newer Friday is out. When there is one, Friday says so once and the Settings window shows a download link. Nothing is downloaded or installed for you, and nothing about you is sent beyond a normal web request to `api.github.com`. Turn it off in Settings > Interface or with `check = false` under `[updates]`. Running from source never checks, since `git pull` updates you there. If GitHub can't be reached, Friday stays quiet and tries again on the next start.
+
+**Faster replies.** Friday starts speaking the first sentence while the rest of the reply is still arriving. If a provider rejects streaming, she falls back to waiting for the whole reply for the rest of the session. Turn it off with `stream = false` under `[llm]`.
+
+**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`).
 
 ## Safety model
 
