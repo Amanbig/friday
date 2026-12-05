@@ -2031,3 +2031,54 @@ def test_no_mouse_or_keyboard_under_wayland(monkeypatch):
     monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
     config.ensure_user_files()
     assert "Wayland" in c.press_keys("ctrl+s")
+
+
+# ---- only speech is transcribed ------------------------------------------------------------------------
+def test_noise_and_music_are_not_speech():
+    import numpy as np
+
+    from friday.core.voice_input import has_voice
+
+    rate = 16000
+    t = np.arange(rate * 3) / rate
+    assert not has_voice(np.random.default_rng(0).normal(0, 0.05, rate * 3).astype(np.float32))  # fan, hiss
+    assert not has_voice((0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32))                # a tone
+    assert not has_voice(np.zeros(rate * 2, np.float32))
+
+
+def test_voice_detector_failing_never_stops_listening(monkeypatch):
+    import numpy as np
+
+    import faster_whisper.vad
+    from friday.core.voice_input import has_voice
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("no onnxruntime")
+
+    monkeypatch.setattr(faster_whisper.vad, "get_speech_timestamps", broken)
+    assert has_voice(np.zeros(16000, np.float32))
+
+
+def test_speech_is_speech():
+    import io
+    import wave
+    from pathlib import Path
+
+    import numpy as np
+    import platformdirs
+
+    from friday.core.voice_input import has_voice
+
+    voices = sorted(Path(platformdirs.user_data_dir("friday", appauthor=False), "models", "piper").glob("*.onnx"))
+    if not voices:
+        pytest.skip("no Piper voice installed to make test speech with")
+    from piper import PiperVoice
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        PiperVoice.load(str(voices[0])).synthesize_wav("Friday, open Firefox please.", w)
+    buf.seek(0)
+    with wave.open(buf) as w:
+        rate, pcm = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768
+    audio = np.interp(np.linspace(0, len(pcm) - 1, int(len(pcm) * 16000 / rate)), np.arange(len(pcm)), pcm)
+    assert has_voice(audio.astype(np.float32))

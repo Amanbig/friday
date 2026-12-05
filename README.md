@@ -587,7 +587,7 @@ release_notes/              one notes file per version, shown on its GitHub Rele
 - **Tool isolation is weaker on Windows.** Generated tools still run in a separate process with a timeout, but Windows has no CPU or memory limits for them (Linux and macOS do).
 - **Interrupting by voice needs a little care.** While Friday talks, the mic listens only for her name, "stop" and yes/no answers, and has to hear you clearly above her own voice from the speakers (she ignores what matches her own words). With loud speakers and no headphones she may miss you; speak a little louder, or turn it off in Settings > Listening and use the hotkey.
 - **English voices.** The default voice is English. Other languages work for listening if you pick a multilingual speech model.
-- **Wake word matching.** Friday listens to every utterance and checks the text for "Friday", which uses CPU while idle. A dedicated wake-word model would be lighter.
+- **Wake word matching.** Sounds that aren't speech (music, the TV's background noise, a fan, a clap) are dropped by a small voice detector in about 10 ms. Speech is transcribed to check whether it starts with "Friday", which takes about 0.6 s of CPU per sentence with `base.en`, so a room where people talk a lot keeps the CPU busier. A dedicated wake-word model would be lighter, but none exists for "Friday" yet (openWakeWord would need a custom-trained model).
 - **Search is keyword-based.** Memory lookup matches words, not meaning. "Browser" will not find a fact that only says "Firefox".
 - **Shell safety is rule-based.** See [Safety model](#safety-model).
 - **Quality depends on the LLM.** Small local models are weak at tool calling and at writing new tools.

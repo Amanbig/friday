@@ -62,7 +62,16 @@ def run() -> int:
 
         assets = Path(faster_whisper.__file__).parent / "assets"
         assert list(assets.glob("*.onnx")), "voice-activity model missing from the bundle"
-        return "engine + assets present"
+        import numpy as np
+
+        from friday.core.voice_input import has_voice
+
+        # It has to actually run: listening skips transcribing whatever it says isn't speech.
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        get_speech_timestamps(np.zeros(16000, np.float32), VadOptions())
+        assert not has_voice(np.random.default_rng(0).normal(0, 0.05, 32000).astype(np.float32))
+        return "engine + voice detector work"
 
     def piper():
         import piper

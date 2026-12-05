@@ -24,6 +24,7 @@ END_SILENCE_S = 0.7
 MAX_UTTERANCE_S = 15
 FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
 REPLY_WINDOW_S = 8     # after Friday asks a question, how long an answer needs no wake word
+MIN_VOICE_S = 0.25     # an utterance with less speech than this in it (a clap, music, the fan) is not transcribed
 MIC_SILENT_S = 5.0     # an open mic delivers a block every 30 ms; nothing for this long means it's stuck
 # While Friday talks the mic still listens, but only for her name, "stop", or a yes/no answer.
 BARGE_FACTOR = 2.5         # how much louder than her own voice in the mic you need to be
@@ -180,6 +181,8 @@ class VoiceInput:
                 if captured is None:
                     continue
                 utterance, during_speech = captured
+                if not during_speech and not has_voice(utterance):
+                    continue  # loud, but not speech: skip the (much slower) transcription
                 if not during_speech:
                     events.bus.publish("state", events.THINKING)
                 text = self._transcribe(utterance)
@@ -319,6 +322,19 @@ class VoiceInput:
         events.bus.publish("transcript", command)
         events.bus.publish("state", events.IDLE)
         self.on_command(command)
+
+
+def has_voice(audio: np.ndarray, min_seconds: float = MIN_VOICE_S) -> bool:
+    """Whether the audio contains speech, using the Silero voice detector that comes with faster-whisper (about
+    10 ms for a few seconds of audio, against hundreds for transcription). If the detector can't run, assume
+    speech, so listening never breaks because of it."""
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+        found = get_speech_timestamps(audio, VadOptions(min_speech_duration_ms=int(min_seconds * 1000)))
+        return sum(s["end"] - s["start"] for s in found) >= min_seconds * SAMPLE_RATE
+    except Exception:
+        return True
 
 
 def _sounddevice():
