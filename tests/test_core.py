@@ -1849,3 +1849,45 @@ def test_a_rejected_request_is_saved_for_diagnosis(isolated_home):
     saved = json.loads((paths.logs_dir() / "last-bad-request.json").read_text(encoding="utf-8"))
     assert saved["provider"] == "gemini" and saved["error"] == "Request contains an invalid argument."
     assert saved["messages"][-1] == {"role": "user", "content": "hello"} and "k" not in json.dumps(saved).split('"')
+
+
+# ---- the user's active window ----------------------------------------------------------------------------
+def test_tracker_remembers_the_last_window_that_isnt_friday():
+    from friday.core import desktop
+
+    windows = iter([{"app": "firefox", "title": "Kubernetes docs", "pid": 10},
+                    {"app": "friday", "title": "Friday", "pid": 99},      # typing into the HUD
+                    None])                                                # nothing focused
+    tracker = desktop.Tracker(read=lambda: next(windows), own_pid=99)
+    for _ in range(3):
+        tracker.poll()
+    assert tracker.current()["app"] == "firefox"
+    tracker.seen_at -= desktop.STALE_S + 1
+    assert tracker.current() is None
+
+
+def test_active_window_note():
+    from friday.core import desktop
+
+    note = desktop.describe({"app": "firefox", "title": "Kubernetes docs - Mozilla Firefox"})
+    assert 'firefox, titled "Kubernetes docs - Mozilla Firefox"' in note and "close_app" in note
+    assert desktop.describe({"app": "KeePassXC", "title": "bank login - Passwords.kdbx"}).count('titled') == 0
+    assert len(desktop.describe({"app": "x", "title": "y" * 500})) < 400
+    assert desktop.describe(None) == "" and desktop.describe({"app": "", "title": ""}) == ""
+
+
+def test_active_window_goes_into_the_request_and_can_be_turned_off(monkeypatch):
+    from friday.core import desktop
+
+    monkeypatch.setattr(desktop.tracker, "current", lambda: {"app": "code", "title": "brain.py - friday"})
+    brain, seen, _ = _budget_brain(lambda kw: NS(content="Done.", tool_calls=None))
+    config.ensure_user_files()
+    brain.respond("close this")
+    assert 'code, titled "brain.py - friday"' in seen[-1]["messages"][0]["content"]
+
+    state = settings.get_state()
+    assert state["active_window"] is True
+    ok, message = settings.save(dict(state, api_key="", active_window=False))
+    assert ok, message
+    brain.respond("close this")
+    assert "brain.py" not in seen[-1]["messages"][0]["content"]

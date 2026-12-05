@@ -71,6 +71,9 @@ class Assistant:
         from friday.core import mcp_client, updates
 
         updates.start_background_check()
+        from friday.core import desktop
+
+        desktop.tracker.start()  # remembers the window you're in, for "close this" and the like
         mcp_client.manager.apply()  # connects in the background; their tools appear when ready
 
     # ---- configuration ---------------------------------------------------
@@ -152,6 +155,9 @@ class Assistant:
         from friday.core import mcp_client
 
         mcp_client.manager.stop_all()
+        from friday.core import desktop
+
+        desktop.tracker.stop()
 
     # ---- commands ----------------------------------------------------------
     def _on_voice_command(self, command: str) -> None:

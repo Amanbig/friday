@@ -27,6 +27,9 @@ description = ""        # your own description; empty = the preset's
 humour = "light"        # none | light | often
 length = "normal"       # brief | normal | chatty
 
+[context]
+active_window = true  # send the app and title of the window you're using with each request ("close this")
+
 [updates]
 check = true          # once a day, tell me when a new version is on GitHub Releases (packaged installs only)
 

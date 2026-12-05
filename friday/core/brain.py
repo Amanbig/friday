@@ -115,6 +115,11 @@ class Brain:
     def _build_context(self, text: str) -> str:
         """Relevant saved facts and lessons from past rated episodes, for the system prompt."""
         parts: list[str] = []
+        from friday.core import desktop
+
+        window = desktop.context_note()
+        if window:
+            parts.append(window)
         facts = {t for _, t in self.memory.search_facts(text, k=5)} | {t for _, t in self.memory.recent_facts(3)}
         if facts:
             parts.append("Things you know about the user:\n" + "\n".join(f"- {f}" for f in sorted(facts)))

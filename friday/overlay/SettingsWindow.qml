@@ -130,6 +130,7 @@ ApplicationWindow {
         outBox.currentIndex = info.output_device === "" ? 0 : outBox.model.indexOf(info.output_device)
         autostartSwitch.checked = info.autostart
         updateSwitch.checked = info.update_check
+        windowSwitch.checked = info.active_window
         mcpList = info.mcp_servers.map(function (m) {
             return { name: m.name, target: m.target, enabled: m.enabled, confirm: m.confirm }
         })
@@ -424,6 +425,8 @@ ApplicationWindow {
                 Field { id: stopKeyField; objectName: "stopKeyField" }
                 Hint { text: "Leave a shortcut empty to turn it off. Shortcuts apply right after you save." }
                 Switch { id: autostartSwitch; objectName: "autostartSwitch"; text: "Start Friday when I log in"; Layout.topMargin: 12 }
+                Switch { id: windowSwitch; objectName: "windowSwitch"; text: "Tell Friday which window I'm using"; Layout.topMargin: 12 }
+                Hint { text: "So \u201cclose this\u201d works. The app name and window title go with each request to your LLM provider. Password managers only send their name." }
                 Switch { id: updateSwitch; objectName: "updateSwitch"; text: "Tell me when a new version is out" }
                 Hint { text: "Checks GitHub Releases once a day. Nothing is downloaded or installed for you." }
                 Item { Layout.fillHeight: true }
@@ -691,6 +694,7 @@ ApplicationWindow {
                         output_device: deviceValue(outBox),
                         autostart: autostartSwitch.checked,
                         update_check: updateSwitch.checked,
+                        active_window: windowSwitch.checked,
                         mcp_servers: mcpList,
                         barge_in: bargeSwitch.checked,
                         text_bar: info.text_bar_modes[barBox.currentIndex],

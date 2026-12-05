@@ -13,7 +13,7 @@ from pathlib import Path
 import tomlkit
 
 from friday import assets, autostart
-from friday.core import audio, config, mcp_client, paths, personality, tts_engines, updates
+from friday.core import audio, config, desktop, mcp_client, paths, personality, tts_engines, updates
 from friday.core.prompt import DEFAULT_SYSTEM_PROMPT
 
 STT_MODELS = ["tiny.en", "base.en", "small.en", "medium.en", "tiny", "base", "small", "medium"]
@@ -76,6 +76,7 @@ def get_state() -> dict:
         "output_devices": audio.list_devices("output"),
         "autostart": autostart.is_enabled(),
         "update_check": bool(updates.settings(data)["check"]),
+        "active_window": bool(desktop.settings(data)["active_window"]),
         "update": updates.pending() or {},
         "mcp_servers": mcp_state(data),
         "mcp_confirm_modes": list(mcp_client.CONFIRM_MODES),
@@ -433,6 +434,8 @@ def save(values: dict) -> tuple[bool, str]:
         devices[kind] = name
     barge_in = values.get("barge_in", current["barge_in"])
     barge_in = barge_in if isinstance(barge_in, bool) else str(barge_in).lower() in ("true", "1", "yes")
+    active_window = values.get("active_window", current["active_window"])
+    active_window = active_window if isinstance(active_window, bool) else str(active_window).lower() in ("true", "1", "yes")
     update_check = values.get("update_check", current["update_check"])
     update_check = update_check if isinstance(update_check, bool) else str(update_check).lower() in ("true", "1", "yes")
     mcp_servers = _parse_mcp(values["mcp_servers"]) if "mcp_servers" in values else None
@@ -467,6 +470,7 @@ def save(values: dict) -> tuple[bool, str]:
     voice["input_device"], voice["output_device"] = devices["input"], devices["output"]
     voice["barge_in"] = barge_in
     _table(doc, "updates")["check"] = update_check
+    _table(doc, "context")["active_window"] = active_window
     if mcp_servers is not None:
         _write_mcp(doc, mcp_servers)
     _write_atomic(path, tomlkit.dumps(doc))
