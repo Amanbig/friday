@@ -35,7 +35,7 @@ from friday.core import config, errors, paths
 from friday.core.permissions import audit, authorize
 from friday.core.tools import registry
 
-CONNECT_TIMEOUT_S = 30
+CONNECT_TIMEOUT_S = 60       # `npx -y` downloads the server the first time, which can take a while
 CALL_TIMEOUT_S = 120
 STOP_TIMEOUT_S = 5
 MAX_RESULT_CHARS = 12000
@@ -175,6 +175,7 @@ class Server:
     status: str = "starting"       # starting | connected | error | stopped
     error: str = ""
     tools: list[str] = field(default_factory=list)   # Friday's names for its tools
+    log_start: int = -1            # where this run's output starts in logs/mcp-<name>.log (local servers)
     client: Any = None
     task: Any = None
     stop_event: Any = None
@@ -194,8 +195,21 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {text}"[:200] if text else type(exc).__name__
 
 
+def _last_output(path, start: int, limit: int = 300) -> str:
+    """The end of what a local server printed since `start` (why it failed, usually)."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(start)
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    text = " ".join(text.split())
+    return text if len(text) <= limit else "..." + text[-limit:]
+
+
 class Manager:
-    def __init__(self) -> None:
+    def __init__(self, connect_timeout: float = CONNECT_TIMEOUT_S) -> None:
+        self.connect_timeout = connect_timeout
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -234,11 +248,11 @@ class Manager:
         for name in list(self.servers):
             self._stop(name)
 
-    def wait_until_ready(self, timeout: float = CONNECT_TIMEOUT_S) -> None:
+    def wait_until_ready(self, timeout: float | None = None) -> None:
         """Block until every server has connected or failed (tests and --selftest)."""
         import time
 
-        end = time.monotonic() + timeout
+        end = time.monotonic() + (timeout if timeout is not None else self.connect_timeout + 5)
         while time.monotonic() < end and any(s.status == "starting" for s in self.servers.values()):
             time.sleep(0.05)
 
@@ -254,13 +268,13 @@ class Manager:
         def begin() -> None:
             server.stop_event = asyncio.Event()
             server.task = loop.create_task(self._serve(server))
-            loop.call_later(CONNECT_TIMEOUT_S, self._connect_timeout, server)
+            loop.call_later(self.connect_timeout, self._connect_timeout, server)
 
         loop.call_soon_threadsafe(begin)
 
     def _connect_timeout(self, server: Server) -> None:
         if server.status == "starting" and server.task:
-            server.error = f"It didn't answer within {CONNECT_TIMEOUT_S} seconds."
+            server.error = f"It didn't answer within {self.connect_timeout:g} seconds."
             server.task.cancel()
 
     def _stop(self, name: str) -> None:
@@ -298,6 +312,9 @@ class Manager:
         paths.logs_dir().mkdir(parents=True, exist_ok=True)
         # The server's own messages go to a log file: a packaged Windows app has no console to print them to.
         errlog = open(paths.logs_dir() / f"mcp-{server.name}.log", "a", encoding="utf-8", errors="replace")
+        errlog.write(f"--- starting {target_text(spec)}\n")
+        errlog.flush()
+        server.log_start = errlog.tell()
         params = StdioServerParameters(
             command=os.path.expanduser(_expand(spec["command"])),
             args=[os.path.expanduser(_expand(a)) if a.startswith("~") else _expand(a) for a in spec["args"]],
@@ -345,6 +362,10 @@ class Manager:
                 server.status = "stopped"
             if errlog:
                 errlog.close()
+            if server.status == "error" and server.log_start >= 0:
+                said = _last_output(paths.logs_dir() / f"mcp-{server.name}.log", server.log_start)
+                if said:
+                    server.error = f"{server.error} Its last output: {said}"
 
     def _register(self, server: Server, tools: list) -> None:
         taken = set(registry.names())

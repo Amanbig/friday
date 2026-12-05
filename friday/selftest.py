@@ -159,30 +159,34 @@ def run() -> int:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        http_log = tempfile.TemporaryFile()
         http = subprocess.Popen(command + ["http", str(port)], stdin=subprocess.DEVNULL,
-                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        manager = mcp_client.Manager()
-        old_data = os.environ.get("FRIDAY_DATA_DIR")
+                                stdout=http_log, stderr=subprocess.STDOUT)
+        manager = mcp_client.Manager(connect_timeout=120)  # a cold start of a packaged app can be slow
+
+        def http_output() -> str:
+            http_log.seek(0)
+            text = " ".join(http_log.read().decode("utf-8", "replace").split())
+            return f" (exit code {http.poll()}; it printed: {text[-400:] or 'nothing'})"
+
         try:
-            with tempfile.TemporaryDirectory() as tmp:
-                os.environ["FRIDAY_DATA_DIR"] = tmp  # the server's log file goes here, not into the user's data
-                end = time.monotonic() + 60
-                while time.monotonic() < end:
-                    try:
-                        socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
-                        break
-                    except OSError:
-                        time.sleep(0.2)
-                servers = {"stdio": {"command": command[0], "args": command[1:]},
-                           "http": {"url": f"http://127.0.0.1:{port}/mcp"}}
-                manager.apply({"mcp": {"servers": servers}})
-                manager.wait_until_ready(90)
-                status = manager.status()
-                for name in servers:
-                    assert status[name]["status"] == "connected", f"{name}: {status[name]['error'] or status[name]}"
-                    result = registry.call(f"mcp_{name}_double", {"n": 21})
-                    assert result == "42", f"{name}: {result}"
-                manager.stop_all()
+            end = time.monotonic() + 120
+            while time.monotonic() < end and http.poll() is None:
+                try:
+                    socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            servers = {"stdio": {"command": command[0], "args": command[1:]},
+                       "http": {"url": f"http://127.0.0.1:{port}/mcp"}}
+            manager.apply({"mcp": {"servers": servers}})
+            manager.wait_until_ready()
+            status = manager.status()
+            for name in servers:
+                extra = http_output() if name == "http" else ""
+                assert status[name]["status"] == "connected", f"{name}: {status[name]['error'] or status[name]}{extra}"
+                result = registry.call(f"mcp_{name}_double", {"n": 21})
+                assert result == "42", f"{name}: {result}"
         finally:
             manager.stop_all()
             http.terminate()
@@ -190,10 +194,7 @@ def run() -> int:
                 http.wait(10)
             except subprocess.TimeoutExpired:
                 http.kill()
-            if old_data is None:
-                os.environ.pop("FRIDAY_DATA_DIR", None)
-            else:
-                os.environ["FRIDAY_DATA_DIR"] = old_data
+            http_log.close()
         return "stdio and HTTP servers answer"
 
     def screen():

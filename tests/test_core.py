@@ -1595,3 +1595,13 @@ def test_mcp_settings_round_trip_keeps_env(mcp):
                      ([{"name": "a", "target": 'x "unclosed'}], "quotes")):
         ok, message = settings.save(dict(state, api_key="", mcp_servers=bad))
         assert not ok and why in message, message
+
+
+def test_mcp_failure_shows_what_the_server_printed(mcp):
+    manager, _, _ = mcp
+    script = "import sys; print('boom: GITHUB_TOKEN is not set', file=sys.stderr); sys.exit(3)"
+    _add_mcp(f"[mcp.servers.crashy]\ncommand = {json.dumps(sys.executable)}\nargs = [\"-c\", {json.dumps(script)}]")
+    manager.apply()
+    manager.wait_until_ready()
+    status = manager.status()["crashy"]
+    assert status["status"] == "error" and "GITHUB_TOKEN is not set" in status["error"], status
