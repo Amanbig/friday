@@ -8,6 +8,7 @@ What has to survive streaming, because later requests must send it back (see bra
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
 from types import SimpleNamespace as NS
@@ -48,13 +49,26 @@ def _extra(obj: Any, name: str) -> Any:
     return value
 
 
+def _starts_new_call(call: dict, new_id: str | None, new_name: str | None) -> bool:
+    if new_id and call["id"] and new_id != call["id"]:
+        return True
+    if new_name and call["name"] and new_name != call["name"] and call["arguments"]:
+        try:
+            json.loads(call["arguments"])
+            return True  # the previous call's arguments are complete: this name begins another call
+        except ValueError:
+            return False
+    return False
+
+
 def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.Event) -> NS:
     """Read a streamed chat completion. Calls on_text with each piece of the reply's text, and returns a message
     shaped like a non-streamed one (content, tool_calls, and the provider extras)."""
     content: list[str] = []
     reasoning: list[str] = []
     details: list = []
-    calls: dict[int, dict] = {}
+    calls: list[dict] = []
+    open_at: dict[int, int] = {}  # stream index -> the call (in `calls`) still being received at that index
     try:
         for chunk in stream:
             if cancel.is_set():
@@ -76,10 +90,16 @@ def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.
                 details.extend(more)
             for position, tc in enumerate(getattr(delta, "tool_calls", None) or []):
                 index = tc.index if getattr(tc, "index", None) is not None else position
-                call = calls.setdefault(index, {"id": None, "name": "", "arguments": "", "extra": {}})
+                fn = getattr(tc, "function", None)
+                call = calls[open_at[index]] if index in open_at else None
+                if call is None or _starts_new_call(call, tc.id, getattr(fn, "name", None)):
+                    # Gemini sends each parallel call whole, all with index 0: a new id (or a new name after
+                    # complete arguments) at the same index is the next call, not more of the last one.
+                    call = {"id": None, "name": "", "arguments": "", "extra": {}}
+                    calls.append(call)
+                    open_at[index] = len(calls) - 1
                 if tc.id:
                     call["id"] = tc.id
-                fn = getattr(tc, "function", None)
                 if fn is not None:
                     if fn.name and fn.name != call["name"]:  # usually sent once; some providers repeat it
                         call["name"] = fn.name if not call["name"] else call["name"] + fn.name
@@ -98,7 +118,7 @@ def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.
     tool_calls = [
         NS(id=c["id"] or f"call_{i}", type="function", function=NS(name=c["name"], arguments=c["arguments"]),
            model_extra=c["extra"])
-        for i, c in sorted(calls.items())
+        for i, c in enumerate(calls)
     ] or None
     extras = {}
     if reasoning:

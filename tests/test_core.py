@@ -1252,6 +1252,69 @@ def test_streamed_tool_calls_and_signatures_survive():
         server.close()
 
 
+def test_gemini_parallel_calls_streamed_at_the_same_index_stay_separate():
+    """Gemini streams each parallel call whole, all with index 0. They were once merged into one call named
+    "open_appfind_files", and Gemini then rejected the history with "Request contains an invalid argument"."""
+    reg = ToolRegistry()
+    ran = []
+
+    @reg.register
+    def open_app(name: str) -> str:
+        """Open an app."""
+        ran.append(("open_app", name))
+        return f"opened {name}"
+
+    @reg.register
+    def find_files(name: str, folder: str = "~") -> str:
+        """Find files."""
+        ran.append(("find_files", name))
+        return f"found {name}"
+
+    pieces = [
+        (0, {"tool_calls": [{"index": 0, "id": "call_1", "type": "function",
+                             "function": {"name": "open_app", "arguments": '{"name":"terminal"}'},
+                             "extra_content": {"google": {"thought_signature": "sig-1"}}}]}),
+        (0, {"tool_calls": [{"index": 0, "id": "call_2", "type": "function",
+                             "function": {"name": "find_files", "arguments": '{"name":"kubernetes"}'}}]}),
+    ]
+
+    def valid_history(body):
+        for m in body["messages"]:
+            for tc in m.get("tool_calls") or []:
+                if tc["function"]["name"] not in ("open_app", "find_files"):
+                    return "Request contains an invalid argument."
+        return None
+
+    server = _StreamServer([pieces, [(0, {"content": "Terminal is open."})]], check=valid_history)
+    try:
+        brain = server.brain(reg)
+        assert brain.respond("open terminal and find my project", on_sentence=lambda s: None) == "Terminal is open."
+        assert ran == [("open_app", "terminal"), ("find_files", "kubernetes")]
+        sent = [tc for m in server.requests[1]["messages"] for tc in m.get("tool_calls") or []]
+        assert [tc["id"] for tc in sent] == ["call_1", "call_2"]
+        assert sent[0]["extra_content"]["google"]["thought_signature"] == "sig-1"
+    finally:
+        server.close()
+
+
+def test_streamed_call_pieces_without_ids_still_join_up():
+    import threading
+
+    from friday.core.streaming import collect
+
+    def chunk(tc):
+        return NS(choices=[NS(delta=NS(content=None, tool_calls=[tc]))])
+
+    def piece(index, id=None, name=None, args=None):
+        return NS(index=index, id=id, function=NS(name=name, arguments=args))
+
+    stream = [chunk(piece(0, "a", "open_", "")), chunk(piece(0, None, "app", '{"na')),   # a name sent in parts
+              chunk(piece(0, None, None, 'me": "x"}')), chunk(piece(1, "b", "get_time", "{}"))]
+    msg = collect(stream, lambda t: None, threading.Event())
+    assert [(c.function.name, c.function.arguments) for c in msg.tool_calls] == [
+        ("open_app", '{"name": "x"}'), ("get_time", "{}")]
+
+
 def test_streamed_deepseek_reasoning_is_sent_back():
     def needs_reasoning(body):
         if any(m["role"] == "assistant" and not m.get("reasoning_content") for m in body["messages"]):
