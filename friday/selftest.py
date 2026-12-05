@@ -273,9 +273,11 @@ def _stdio_probe(command: list[str]) -> str:
             proc.stdin.flush()
         except OSError as exc:
             reports.append(f"{label}: stdin failed ({exc})")
-        deadline = time.monotonic() + 20
+        started = time.monotonic()
+        deadline = started + 90
         while time.monotonic() < deadline and not out and proc.poll() is None:
             time.sleep(0.1)
+        waited = time.monotonic() - started
         time.sleep(0.5)
         code = proc.poll()
         proc.kill()
@@ -284,7 +286,7 @@ def _stdio_probe(command: list[str]) -> str:
         def show(b: bytearray) -> str:
             return " ".join(bytes(b).decode("utf-8", "replace").split())[-300:] or "nothing"
 
-        reports.append(f"{label}: {'running' if code is None else f'exited {code}'}, "
+        reports.append(f"{label}: {'running' if code is None else f'exited {code}'} after {waited:.1f} s, "
                        f"stdout: {show(out)}, stderr: {show(err)}")
     return "probe: " + " / ".join(reports)
 
