@@ -46,6 +46,9 @@ class ToolRegistry:
             audit("tool", f"{name} {arguments}", f"error: {exc}")
             return f"Error running {name}: {type(exc).__name__}: {exc}"
         out = result if isinstance(result, str) else json.dumps(result, default=str)
+        # File names that aren't valid UTF-8 come back from the OS as lone surrogates, which can't be sent to a
+        # provider. Show them as "?" instead.
+        out = out.encode("utf-8", "replace").decode("utf-8")
         audit("tool", f"{name} {arguments}", out[:100])
         return out
 

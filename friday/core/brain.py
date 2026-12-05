@@ -186,11 +186,10 @@ class Brain:
     def _out_of_steps(self, budget: int) -> str:
         """All steps used and the task isn't finished: say what's done and what's left, and offer to continue.
         The work so far stays in the history, so "continue" carries on from here with a fresh budget."""
-        self.resumable = True
         done = [c["tool"] for c in self._turn_calls]
-        ask = (f"You have used all {budget} steps for this request and the task is not finished. Do not call any "
-               "tools. In two or three short sentences: say what you have done, what is still left, then ask if "
-               "you should continue.")
+        ask = (f"You have used all {budget} steps for this request. Do not call any tools. If the tool results "
+               "above already complete the request, just give the answer. Otherwise, in two or three short "
+               "sentences, say what you have done and what is still left, and end by asking if you should continue.")
         kwargs: dict[str, Any] = {
             "model": self.config.model,
             "messages": [{"role": "system", "content": self._system_prompt()}, *self.history,
@@ -213,6 +212,7 @@ class Brain:
             self.final_spoken = False
             steps = f" I got through {len(done)} steps ({', '.join(dict.fromkeys(done))})." if done else ""
             summary = f"I ran out of steps before finishing that.{steps} Shall I continue?"
+        self.resumable = summary.rstrip().endswith("?")  # an answer, not an offer to go on: nothing to resume
         self.history.append({"role": "assistant", "content": summary})
         return summary
 
@@ -256,7 +256,28 @@ class Brain:
                 if attempt >= 2:
                     raise
                 wait = 1.0
+            except openai.BadRequestError as exc:
+                self._save_bad_request(kwargs, exc)
+                raise
             self._countdown(wait, f"{self.config.provider} is busy (rate limit). Retrying in {{left}}s...")
+
+    def _save_bad_request(self, kwargs: dict, exc) -> None:
+        """Keep the request a provider rejected (400) in logs/last-bad-request.json, so the reason can be found.
+        It stays on this computer and is overwritten each time. No API key is in it."""
+        try:
+            from friday.core import paths
+
+            request = {k: v for k, v in kwargs.items() if k != "tools"}
+            request["tools"] = [t.get("function", {}).get("name") for t in kwargs.get("tools", [])]
+            request["streamed"] = self._on_sentence is not None and self._stream_ok and self.config.stream
+            request["provider"], request["error"] = self.config.provider, errors.provider_message(exc) or str(exc)
+            path = paths.logs_dir() / "last-bad-request.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(request, indent=1, default=str, ensure_ascii=False), encoding="utf-8",
+                            errors="backslashreplace")
+            errors.log_info(f"the rejected request is in {path}")
+        except Exception:
+            pass
 
     def _pace(self) -> None:
         """After a rate limit, keep requests at least `_gap` seconds apart."""

@@ -1728,3 +1728,61 @@ def test_a_question_opens_a_short_window_to_answer_without_the_wake_word(monkeyp
     assert commands == ["yes go ahead"]
     vi._handle("and another thing")                     # the window closes after one answer
     assert commands == ["yes go ahead"]
+
+
+def test_audit_log_follows_the_data_folder(isolated_home):
+    from friday.core.permissions import audit
+
+    audit("test", "where does this go", "here")
+    assert "where does this go" in paths.audit_log().read_text(encoding="utf-8")
+    assert str(paths.audit_log()).startswith(str(isolated_home))
+
+
+def test_tool_results_never_carry_undecodable_file_names():
+    reg = ToolRegistry()
+
+    @reg.register
+    def odd_name() -> str:
+        """A file name with a byte that isn't UTF-8."""
+        return b"report-\xff.txt".decode("utf-8", "surrogateescape")
+
+    out = reg.call("odd_name", {})
+    assert out == "report-?.txt"
+    out.encode("utf-8")  # sendable
+
+
+def test_running_out_on_the_finishing_step_is_an_answer_not_an_offer():
+    def script(kw):
+        if kw.get("tool_choice") == "none":
+            return NS(content="It's 20:54.", tool_calls=None)
+        return _call(1)
+
+    brain, _, _ = _budget_brain(script, rounds=1)
+    assert brain.respond("what time is it") == "It's 20:54." and not brain.resumable
+
+
+def test_a_rejected_request_is_saved_for_diagnosis(isolated_home):
+    import httpx2 as httpx
+    import openai
+
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    response = httpx.Response(400, request=httpx.Request("POST", "http://x"),
+                                              json={"error": {"message": "Request contains an invalid argument."}})
+                    raise openai.BadRequestError("Error code: 400", response=response,
+                                                 body={"error": {"message": "Request contains an invalid argument."}})
+
+    mem = Memory(":memory:")
+    brain = Brain(LLMConfig("gemini", "http://x", "m", "k", 8), ToolRegistry(), client=Client, memory=mem,
+                  skills=SkillStore(mem))
+    assert "invalid argument" in brain.respond("hello")
+    saved = json.loads((paths.logs_dir() / "last-bad-request.json").read_text(encoding="utf-8"))
+    assert saved["provider"] == "gemini" and saved["error"] == "Request contains an invalid argument."
+    assert saved["messages"][-1] == {"role": "user", "content": "hello"} and "k" not in json.dumps(saved).split('"')

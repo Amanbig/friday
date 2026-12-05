@@ -10,8 +10,6 @@ from typing import Callable
 
 from friday.core import paths
 
-AUDIT_PATH = paths.audit_log()
-
 # Read-only commands that may run without asking.
 SAFE_COMMANDS = {
     "ls", "pwd", "date", "uptime", "df", "free", "whoami", "ps", "echo", "head", "tail",
@@ -202,8 +200,9 @@ def authorize(action: str, level: str = "confirm") -> bool:
 
 def audit(kind: str, subject: str, outcome: str) -> None:
     try:
-        AUDIT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        with open(AUDIT_PATH, "a", encoding="utf-8") as f:
+        path = paths.audit_log()  # looked up each time: tests (and FRIDAY_DATA_DIR) point it elsewhere
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind,
                                 "subject": subject[:500], "outcome": outcome[:200]}) + "\n")
     except OSError:
