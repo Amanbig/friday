@@ -223,13 +223,7 @@ def run() -> int:
     check("screen capture libraries", screen)
     check("web search and everyday tools", web)
     check("MCP client (HTTP)", lambda: mcp("http"))
-    # Being investigated: on Intel Macs the packaged app, run as Friday's own test server, doesn't answer over
-    # stdio (Apple-silicon Macs, Windows and Linux do). Real MCP servers are separate programs and aren't affected.
-    # A warning there, with the probe's findings, until that's understood.
-    import platform
-
-    intel_mac = sys.platform == "darwin" and platform.machine() == "x86_64"
-    check("MCP client (stdio)", lambda: mcp("stdio"), required=not intel_mac)
+    check("MCP client (stdio)", lambda: mcp("stdio"))
 
     report = "\n".join(lines) + f"\n{'OK' if not failures else f'{failures} FAILED'}\n"
     print(report, flush=True)

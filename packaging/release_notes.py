@@ -27,8 +27,7 @@ DOWNLOADS = """
 | Fedora, RHEL, openSUSE | `friday-{v}.x86_64.rpm`: `sudo dnf install ./friday-{v}.x86_64.rpm` |
 | Other Linux | `friday-{v}-linux-x86_64.tar.xz`: unpack (`tar -xf`) and run `Friday/Friday` |
 | Windows 10/11 | `Friday-Setup-{v}.exe` (or the `.zip` without an installer) |
-| macOS, Apple silicon | `Friday-{v}-macos-arm64.dmg` (if it isn't listed yet, the Intel one works too, through Rosetta) |
-| macOS, Intel | `Friday-{v}-macos-x86_64.dmg` |
+| macOS, Apple silicon | `Friday-{v}-macos-arm64.dmg` (added a few minutes after the others; Intel Macs: v0.2.0 is the last build) |
 
 The voice and speech models are not inside these files; Friday downloads them on first run (about 200 MB).
 The installers are not code-signed yet: on Windows choose **More info > Run anyway**, on macOS right-click

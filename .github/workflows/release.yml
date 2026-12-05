@@ -68,14 +68,13 @@ jobs:
         include:
           - { name: linux-x86_64, os: ubuntu-24.04 }   # fixed, not -latest: sets the oldest Linux it runs on
           - { name: windows-x64, os: windows-latest }
-          - { name: macos-x86_64, os: macos-15-intel }   # also runs on Apple silicon, through Rosetta
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.prepare.outputs.version }}
       name: ${{ matrix.name }}
       os: ${{ matrix.os }}
 
-  # Apple-silicon Macs: built too, but the release doesn't wait for it. GitHub's arm64 Mac machines are sometimes
+  # Macs (Apple silicon only; Intel Macs stopped at v0.2.0): built too, but the release doesn't wait for it. GitHub's arm64 Mac machines are sometimes
   # unavailable for hours (a job can wait "for a runner" indefinitely), and one stuck job would otherwise hold up
   # the whole release. When it does finish, attach-macos-arm64 adds its .dmg to the published release.
   build-macos-arm64:

@@ -35,7 +35,8 @@ Download the file for your system from the [Releases page](https://github.com/Am
 | Windows 10/11 | `Friday-Setup-<version>.exe` | Run it. It installs for your user only (no admin prompt). Offers a "start at login" option. |
 | Windows, no installer | `friday-<version>-windows-x64.zip` | Unzip and run `Friday.exe`. |
 | macOS (Apple silicon) | `Friday-<version>-macos-arm64.dmg` | Open it and drag Friday to Applications. |
-| macOS (Intel) | `Friday-<version>-macos-x86_64.dmg` | Same. |
+
+Intel Macs: there are no installers from v0.3.0 on; v0.2.0 is the last one. [Running from source](#run-from-source) still works there.
 
 Each release also has `SHA256SUMS.txt`. The installers are not code-signed, so expect a warning on first launch: on Windows choose **More info > Run anyway** in SmartScreen. On macOS right-click Friday, choose **Open**, and confirm.
 
