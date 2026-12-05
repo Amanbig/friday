@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 
@@ -182,11 +183,16 @@ def run() -> int:
             manager.apply({"mcp": {"servers": servers}})
             manager.wait_until_ready()
             status = manager.status()
+            problems = []
             for name in servers:
-                extra = http_output() if name == "http" else ""
-                assert status[name]["status"] == "connected", f"{name}: {status[name]['error'] or status[name]}{extra}"
+                if status[name]["status"] != "connected":
+                    extra = http_output() if name == "http" else "; " + _stdio_probe(command)
+                    problems.append(f"{name}: {status[name]['error'] or status[name]['status']}{extra}")
+                    continue
                 result = registry.call(f"mcp_{name}_double", {"n": 21})
-                assert result == "42", f"{name}: {result}"
+                if result != "42":
+                    problems.append(f"{name}: {result}")
+            assert not problems, " | ".join(problems)
         finally:
             manager.stop_all()
             http.terminate()
@@ -228,6 +234,59 @@ def run() -> int:
 
 if __name__ == "__main__":
     sys.exit(run())
+
+
+def _stdio_probe(command: list[str]) -> str:
+    """Why a stdio server didn't answer: start it by hand (with the MCP client's minimal environment, then with
+    the full one), send an MCP initialize request, and report what came back on stdout and stderr."""
+    import json
+    import subprocess
+    import threading
+
+    from mcp.client.stdio import get_default_environment
+
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "probe", "version": "0"}}}) + "\n"
+    reports = []
+    for label, env in (("minimal env", get_default_environment()), ("full env", dict(os.environ))):
+        try:
+            proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    env=env)
+        except OSError as exc:
+            reports.append(f"{label}: can't start ({exc})")
+            continue
+        out, err = bytearray(), bytearray()
+        def pump(stream, buf) -> None:
+            while True:
+                chunk = stream.read1(65536)
+                if not chunk:
+                    return
+                buf.extend(chunk)
+
+        readers = [threading.Thread(target=pump, args=pair, daemon=True)
+                   for pair in ((proc.stdout, out), (proc.stderr, err))]
+        for r in readers:
+            r.start()
+        try:
+            proc.stdin.write(request.encode())
+            proc.stdin.flush()
+        except OSError as exc:
+            reports.append(f"{label}: stdin failed ({exc})")
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and not out and proc.poll() is None:
+            time.sleep(0.1)
+        time.sleep(0.5)
+        code = proc.poll()
+        proc.kill()
+        proc.wait(5)
+
+        def show(b: bytearray) -> str:
+            return " ".join(bytes(b).decode("utf-8", "replace").split())[-300:] or "nothing"
+
+        reports.append(f"{label}: {'running' if code is None else f'exited {code}'}, "
+                       f"stdout: {show(out)}, stderr: {show(err)}")
+    return "probe: " + " / ".join(reports)
 
 
 def _self_command(*args: str) -> list[str]:
