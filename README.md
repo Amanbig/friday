@@ -225,6 +225,7 @@ Things to try:
 | Web | `web_search` (no key needed), `read_webpage`, `get_weather` |
 | Everyday | `calculate` (exact maths), `set_timer`, `list_timers`, `cancel_timers`, `media_control` (play/pause, next, previous, mute), `clipboard_read`, `clipboard_write` |
 | Screen | `take_screenshot`, `look_at_screen` (needs a vision model) |
+| Mouse and keyboard | `click` (a target described in words; needs a vision model), `type_text`, `press_keys`, `scroll` |
 | Memory | `remember`, `recall`, `forget` |
 | Skills | `save_skill`, `run_skill`, `list_skills`, `delete_skill` |
 | Self-extension | `create_tool`, `remove_tool`, `list_tools` |
@@ -360,6 +361,10 @@ headers = { Authorization = "Bearer ${REMOTE_TOKEN}" }
 ```
 
 A local server gets only basic environment variables (on Linux and macOS: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`) plus the ones you list. What it prints goes to `logs/mcp-<name>.log` in the data folder. A server that fails to start shows the reason in Settings and never stops Friday. Up to 60 tools per server are offered to the model. Only add servers you trust: a local one runs with your user rights, and the read-only marks come from the server itself.
+
+**Mouse and keyboard.** When there's no command for something, Friday uses apps the way you would: `click` finds a target you describe ("the Send button", "the second search result") with the vision model, `type_text` types into the focused window, `press_keys` presses shortcuts (`ctrl+t`, `alt+tab`) and `scroll` scrolls. To find a target she lays a numbered grid over a screenshot, asks the vision model which cell it's in, then zooms into that cell with a finer grid and asks again, so it works with any vision model; a click takes a few seconds. She prefers commands and shortcuts when they exist, since they're faster and more reliable.
+
+Typing never presses Enter by itself. She asks first before Enter, Delete and closing keys (Alt+F4, Ctrl+W, Cmd+Q...), and before clicking anything that looks like sending, buying, deleting, installing, signing out and similar. Settings > General can make her ask before every action, or turn mouse and keyboard control off (`[computer]` in `config.toml`). Sending the screen to a cloud provider asks once per session, the same permission as `look_at_screen`. If you typed the command into the HUD, she switches back to your window before typing. Not available under Wayland.
 
 **"This" means the window you're in.** Friday notes which window has the focus, skipping her own HUD, so typing a command into the HUD still refers to the window before it. Its app name and title go with each request, so "close this", "what's this page about" or "save this" have a meaning. Titles can be private (an e-mail subject, a document name) and go to your LLM provider, so you can turn this off in Settings > Interface or with `active_window = false` under `[context]`. Password managers only ever send their name. Linux needs X11 for this (Wayland gives apps no way to ask); on macOS only the app's name is known, not the window title.
 

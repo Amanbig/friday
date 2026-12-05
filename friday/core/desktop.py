@@ -72,7 +72,7 @@ def _x11() -> dict | None:
         pid = int(pid_prop.value[0]) if pid_prop and len(pid_prop.value) else None
         wm_class = window.get_wm_class() or ("", "")
         app = _process_name(pid) or (wm_class[1] if len(wm_class) > 1 else "") or (wm_class[0] if wm_class else "")
-        return {"app": app, "title": title, "pid": pid}
+        return {"app": app, "title": title, "pid": pid, "id": int(active.value[0])}
     except Exception:
         _x = None  # the window went away mid-read, or the connection broke: start again next time
         return None
@@ -91,7 +91,8 @@ def _windows() -> dict | None:
     user32.GetWindowTextW(hwnd, buffer, length + 1)
     pid = wintypes.DWORD()
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    return {"app": _process_name(pid.value).removesuffix(".exe"), "title": buffer.value, "pid": pid.value or None}
+    return {"app": _process_name(pid.value).removesuffix(".exe"), "title": buffer.value, "pid": pid.value or None,
+            "id": int(hwnd)}
 
 
 def _macos() -> dict | None:
@@ -123,6 +124,51 @@ def focused_window() -> dict | None:
         return _x11()
     except Exception:
         return None
+
+
+def focus(window: dict) -> bool:
+    """Bring a window noted by focused_window() to the front. Best effort: returns whether it was tried."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+
+            user32 = ctypes.windll.user32
+            hwnd = window.get("id")
+            if not hwnd:
+                return False
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE, in case it's minimised
+            return bool(user32.SetForegroundWindow(hwnd))
+        if sys.platform == "darwin":
+            if not window.get("app"):
+                return False
+            subprocess.run(["open", "-a", window["app"]], capture_output=True, timeout=5)
+            return True
+        if _x is None or not window.get("id"):
+            return False
+        from Xlib import X
+        from Xlib.protocol import event
+
+        d, _ = _x
+        root = d.screen().root
+        target = d.create_resource_object("window", window["id"])
+        message = event.ClientMessage(window=target, client_type=d.intern_atom("_NET_ACTIVE_WINDOW"),
+                                      data=(32, [2, X.CurrentTime, 0, 0, 0]))  # 2 = asked for by the user
+        root.send_event(message, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+        return True
+    except Exception:
+        return False
+
+
+def refocus_user_window(settle_s: float = 0.3) -> None:
+    """If Friday's own window has the focus (the user just typed a command into it), give the focus back to the
+    window they were working in, so typed text and key presses land there."""
+    now = focused_window()
+    if now and now.get("pid") != os.getpid():
+        return
+    window = tracker.current()
+    if window and focus(window):
+        time.sleep(settle_s)
 
 
 # ---- remembering the user's window ----------------------------------------------------------------------

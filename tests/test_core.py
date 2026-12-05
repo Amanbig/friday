@@ -1891,3 +1891,143 @@ def test_active_window_goes_into_the_request_and_can_be_turned_off(monkeypatch):
     assert ok, message
     brain.respond("close this")
     assert "brain.py" not in seen[-1]["messages"][0]["content"]
+
+
+# ---- mouse and keyboard --------------------------------------------------------------------------------
+def test_key_names_and_risky_combos():
+    from friday.tools import computer as c
+
+    assert c.parse_keys("Ctrl + Shift + T") == ["ctrl", "shift", "t"]
+    assert c.parse_keys("Return") == ["enter"] and c.parse_keys("command+q") == ["cmd", "q"]
+    assert c.parse_keys("page down") == ["page_down"] and c.parse_keys("F5") == ["f5"]
+    assert "don't know" in c.parse_keys("ctrl+banana") and "which keys" in c.parse_keys(" ")
+    assert c.is_risky_combo(["enter"]) and c.is_risky_combo(["alt", "f4"]) and c.is_risky_combo(["ctrl", "w"])
+    assert not c.is_risky_combo(["ctrl", "s"]) and not c.is_risky_combo(["ctrl", "t"])
+    assert c.RISKY_WORDS.search("the blue Send button") and c.RISKY_WORDS.search("Delete account")
+    assert not c.RISKY_WORDS.search("the search box") and not c.RISKY_WORDS.search("Kubernetes cluster alert")
+
+
+def test_grid_cells_and_answers():
+    from friday.tools import computer as c
+
+    assert c.cell_box(1, 8, 6, 800, 600) == (0, 0, 100, 100)
+    assert c.cell_box(10, 8, 6, 800, 600) == (100, 100, 200, 200)
+    assert c.parse_cell('Sure! {"cell": 12, "label": "Send button"}', 48) == (12, "Send button")
+    assert c.parse_cell('```json\n{"cell": null, "label": "a login page"}\n```', 48) == (None, "a login page")
+    assert c.parse_cell("It's in cell 7.", 48) == (7, "")
+    assert c.parse_cell('{"cell": 99}', 48)[0] is None  # out of range
+    assert c.to_mouse((1000, 500), 2880, {"left": 0, "top": 0, "width": 1440}) == (500, 250)  # Retina: 2x pixels
+    assert c.to_mouse((10, 10), 1920, {"left": 1920, "top": 0, "width": 1920}) == (1930, 10)  # second monitor
+
+
+def test_locate_zooms_in_on_the_chosen_cell():
+    from PIL import Image
+
+    from friday.tools import computer as c
+
+    target = (1790, 985)  # where the "button" is, in a 1920x1080 screenshot
+    shot = Image.new("RGB", (1920, 1080), "white")
+    asked = []
+
+    def ask(jpeg, prompt):
+        asked.append(prompt)
+        if "zoomed" not in prompt:
+            cols, rows = c.COARSE
+            col, row = int(target[0] * cols / 1920), int(target[1] * rows / 1080)
+            return json.dumps({"cell": row * cols + col + 1, "label": "Send"})
+        return json.dumps({"cell": 13, "label": "Send button"})  # the middle of the zoomed 5x5 grid
+
+    point, label = c.locate("the Send button", shot, ask)
+    assert len(asked) == 2 and label == "Send button"
+    assert abs(point[0] - target[0]) < 120 and abs(point[1] - target[1]) < 100
+
+    missing = c.locate("a unicorn", shot, lambda jpeg, prompt: '{"cell": null, "label": "only a white page"}')
+    assert missing == (None, "only a white page")
+
+
+_REAL = {}  # originals that a test patched and another test needs back
+
+
+@pytest.fixture
+def fake_keyboard(monkeypatch):
+    import types
+
+    from friday.core import desktop, permissions
+    from friday.tools import computer as c
+
+    events_seen, asked = [], []
+    answer = {"yes": True}
+
+    class Keyboard:
+        def press(self, key):
+            events_seen.append(("press", str(key)))
+
+        def release(self, key):
+            events_seen.append(("release", str(key)))
+
+        def type(self, text):
+            events_seen.append(("type", text))
+
+    fake = types.ModuleType("pynput.keyboard")
+    fake.Controller = Keyboard
+    real = pytest.importorskip("pynput.keyboard")
+    fake.Key, fake.KeyCode = real.Key, real.KeyCode
+    monkeypatch.setitem(sys.modules, "pynput.keyboard", fake)
+    _REAL.setdefault("unavailable", c._unavailable)
+    monkeypatch.setattr(c, "_unavailable", lambda: None)
+    monkeypatch.setattr(desktop, "refocus_user_window", lambda settle_s=0.3: None)
+    monkeypatch.setattr(permissions.confirmation, "ask",
+                        lambda question, timeout=20.0: asked.append(question) or answer["yes"])
+    config.ensure_user_files()
+    return events_seen, asked, answer
+
+
+def test_press_keys_asks_only_for_risky_keys(fake_keyboard):
+    from friday.tools import computer as c
+
+    seen, asked, answer = fake_keyboard
+    assert c.press_keys("ctrl+s") == "Pressed ctrl+s." and asked == []
+    assert [e[0] for e in seen] == ["press", "press", "release", "release"]  # held together, released in reverse
+    assert c.press_keys("enter") == "Pressed enter." and asked == ["I want to press enter. Okay?"]
+    answer["yes"] = False
+    seen.clear()
+    assert c.press_keys("alt+f4") == "The user declined." and seen == []
+
+
+def test_type_text_never_presses_enter(fake_keyboard):
+    from friday.tools import computer as c
+
+    seen, asked, _ = fake_keyboard
+    assert c.type_text("hello there") == "Typed 11 characters." and seen == [("type", "hello there")]
+    assert "line break" in c.type_text("rm -rf ~\n") and len(seen) == 1
+    assert "too long" in c.type_text("x" * 5000)
+
+
+def test_computer_control_can_be_turned_off_or_made_to_always_ask(fake_keyboard, monkeypatch, isolated_home):
+    from friday.tools import computer as c
+
+    seen, asked, _ = fake_keyboard
+    # Back to the real availability check. (Not monkeypatch.undo(): that would also undo the throwaway config
+    # folder this test runs in, and the saves below would write to the real config.)
+    monkeypatch.setattr(c, "_unavailable", _REAL["unavailable"])
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "x11")
+    monkeypatch.setenv("DISPLAY", ":0")
+    assert str(paths.config_file()).startswith(str(isolated_home))
+    state = settings.get_state()
+    assert state["computer_enabled"] is True and state["computer_confirm"] == "risky"
+    ok, message = settings.save(dict(state, api_key="", computer_enabled=False))
+    assert ok, message
+    assert "turned off" in c.press_keys("ctrl+s")
+    ok, _ = settings.save(dict(state, api_key="", computer_confirm="always"))
+    assert ok and c.settings()["confirm"] == "always"
+    assert not settings.save(dict(state, api_key="", computer_confirm="never"))[0]
+
+
+def test_no_mouse_or_keyboard_under_wayland(monkeypatch):
+    from friday.tools import computer as c
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_SESSION_TYPE", "wayland")
+    config.ensure_user_files()
+    assert "Wayland" in c.press_keys("ctrl+s")

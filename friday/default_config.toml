@@ -27,6 +27,10 @@ description = ""        # your own description; empty = the preset's
 humour = "light"        # none | light | often
 length = "normal"       # brief | normal | chatty
 
+[computer]
+enabled = true        # let Friday click, type, press keys and scroll
+confirm = "risky"     # risky: ask before sending, buying, deleting, Enter and closing keys | always: ask every time
+
 [context]
 active_window = true  # send the app and title of the window you're using with each request ("close this")
 

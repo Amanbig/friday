@@ -77,6 +77,8 @@ def get_state() -> dict:
         "autostart": autostart.is_enabled(),
         "update_check": bool(updates.settings(data)["check"]),
         "active_window": bool(desktop.settings(data)["active_window"]),
+        "computer_enabled": bool(_computer_settings(data)["enabled"]),
+        "computer_confirm": _computer_settings(data)["confirm"],
         "update": updates.pending() or {},
         "mcp_servers": mcp_state(data),
         "mcp_confirm_modes": list(mcp_client.CONFIRM_MODES),
@@ -215,6 +217,12 @@ def _set_env_var(name: str, value: str) -> None:
         out.append(f"{name}={value}")
     _write_atomic(path, "\n".join(out) + "\n", mode=0o600)
     os.environ[name] = value  # take effect now (real env was set by load_env with setdefault)
+
+
+def _computer_settings(data: dict) -> dict:
+    from friday.tools import computer
+
+    return computer.settings(data)
 
 
 def mcp_state(data: dict | None = None) -> list[dict]:
@@ -434,6 +442,11 @@ def save(values: dict) -> tuple[bool, str]:
         devices[kind] = name
     barge_in = values.get("barge_in", current["barge_in"])
     barge_in = barge_in if isinstance(barge_in, bool) else str(barge_in).lower() in ("true", "1", "yes")
+    computer_enabled = values.get("computer_enabled", current["computer_enabled"])
+    computer_enabled = computer_enabled if isinstance(computer_enabled, bool) else str(computer_enabled).lower() in ("true", "1", "yes")
+    computer_confirm = str(values.get("computer_confirm", current["computer_confirm"]))
+    if computer_confirm not in ("risky", "always"):
+        return False, "Mouse and keyboard confirmation must be 'risky' or 'always'."
     active_window = values.get("active_window", current["active_window"])
     active_window = active_window if isinstance(active_window, bool) else str(active_window).lower() in ("true", "1", "yes")
     update_check = values.get("update_check", current["update_check"])
@@ -471,6 +484,8 @@ def save(values: dict) -> tuple[bool, str]:
     voice["barge_in"] = barge_in
     _table(doc, "updates")["check"] = update_check
     _table(doc, "context")["active_window"] = active_window
+    computer_table = _table(doc, "computer")
+    computer_table["enabled"], computer_table["confirm"] = computer_enabled, computer_confirm
     if mcp_servers is not None:
         _write_mcp(doc, mcp_servers)
     _write_atomic(path, tomlkit.dumps(doc))

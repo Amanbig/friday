@@ -98,6 +98,8 @@ ApplicationWindow {
         fill(providerBox.currentText)
         roundsBox.value = info.max_tool_rounds
         shellBox.currentIndex = Math.max(0, ["risky", "changes", "always"].indexOf(info.shell_confirm))
+        computerSwitch.checked = info.computer_enabled
+        computerBox.currentIndex = info.computer_confirm === "always" ? 1 : 0
         searchBox.currentIndex = Math.max(0, engines.indexOf(info.search_engine))
 
         sttBox.model = info.stt_models
@@ -316,6 +318,15 @@ ApplicationWindow {
                     model: ["Only risky ones (deleting, admin rights, uninstalling...)", "Anything that changes the system", "Every command"]
                 }
                 Hint { text: "Commands such as rm -rf / are always refused. Every command is logged in the audit log." }
+                Switch { id: computerSwitch; objectName: "computerSwitch"; text: "Let Friday use the mouse and keyboard"; Layout.topMargin: 8 }
+                ComboBox {
+                    id: computerBox
+                    objectName: "computerBox"
+                    Layout.fillWidth: true
+                    enabled: computerSwitch.checked
+                    model: ["Ask before sending, buying, deleting, Enter and closing keys", "Ask before every click, key and typing"]
+                }
+                Hint { text: "Clicking finds things with the vision model, so it needs one. Not available under Wayland." }
                 FieldLabel { text: "Web search engine" }
                 ComboBox {
                     id: searchBox
@@ -676,6 +687,8 @@ ApplicationWindow {
                         api_key: keyField.text,
                         max_tool_rounds: roundsBox.value,
                         shell_confirm: ["risky", "changes", "always"][shellBox.currentIndex],
+                        computer_enabled: computerSwitch.checked,
+                        computer_confirm: computerBox.currentIndex === 1 ? "always" : "risky",
                         search_engine: engines[searchBox.currentIndex],
                         stt_model: sttBox.currentText,
                         stt_language: langBox.currentText,

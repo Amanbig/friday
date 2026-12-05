@@ -48,25 +48,30 @@ def is_local(base_url: str) -> bool:
     return host in {"localhost", "127.0.0.1", "::1"}
 
 
-def ask_about_image(jpeg: bytes, question: str, config: LLMConfig, client: Any = None) -> str:
-    if not config.vision_model:
-        return "Error: this provider has no vision_model set in config.toml, so I can't read the screen."
+def ask_image(jpeg: bytes, prompt: str, config: LLMConfig, client: Any = None, max_tokens: int = 400) -> str:
+    """Send one image and a prompt to the vision model; returns its text answer."""
     if client is None:
         from openai import OpenAI
 
         client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=90)
     data_uri = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
-    prompt = (
-        "This is a screenshot of the user's computer screen. "
-        f"{question.strip() or 'Describe what is on the screen.'} "
-        "Answer briefly and concretely, in plain text."
-    )
     reply = client.chat.completions.create(
         model=config.vision_model,
         messages=[{"role": "user", "content": [
             {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": data_uri}},
         ]}],
-        max_tokens=400,
+        max_tokens=max_tokens,
     )
-    return (reply.choices[0].message.content or "").strip() or "I couldn't make anything out."
+    return (reply.choices[0].message.content or "").strip()
+
+
+def ask_about_image(jpeg: bytes, question: str, config: LLMConfig, client: Any = None) -> str:
+    if not config.vision_model:
+        return "Error: this provider has no vision_model set in config.toml, so I can't read the screen."
+    prompt = (
+        "This is a screenshot of the user's computer screen. "
+        f"{question.strip() or 'Describe what is on the screen.'} "
+        "Answer briefly and concretely, in plain text."
+    )
+    return ask_image(jpeg, prompt, config, client) or "I couldn't make anything out."
