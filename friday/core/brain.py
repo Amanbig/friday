@@ -15,6 +15,8 @@ from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
+MAX_TASK_MESSAGES = 160  # a task that's being continued keeps its earlier steps, up to this many messages
+LOW_BUDGET = 2           # with this many steps left, Friday is told to wrap up
 LLM_TIMEOUT_S = 45     # per attempt
 LLM_RETRIES = 0        # retries are handled in _ask_model, so rate limits can be waited out properly
 # Free plans often limit requests per MINUTE and don't say how long to wait, so waits grow to cover a minute.
@@ -54,6 +56,8 @@ class Brain:
         self.final_spoken = False  # whether the last reply was already spoken while it streamed
         self._gap = 0.0           # seconds between requests; grows after a rate limit, shrinks after successes
         self._last_request = 0.0
+        self._task_start: dict | None = None  # the user message that began the task in progress (kept by _trim)
+        self.resumable = False    # the last request ran out of steps; "continue" picks it up with a new budget
         events.bus.subscribe("stop", lambda _=None: self.cancel())
 
     def cancel(self) -> None:
@@ -88,7 +92,11 @@ class Brain:
                         events.bus.publish("state", events.IDLE)
                         return "Glad that worked."
                 events.bus.publish("state", events.THINKING)
-                self.history.append({"role": "user", "content": text})
+                message = {"role": "user", "content": text}
+                self.history.append(message)
+                if not self.resumable:  # a new task; after running out of steps, the old one may be continued
+                    self._task_start = message
+                self.resumable = False
                 self._turn_tools = []
                 self._turn_calls = []
                 self._context = self._build_context(text)
@@ -130,15 +138,14 @@ class Brain:
         return "\n\n".join(parts)
 
     def _loop(self) -> str:
-        for _ in range(self.config.max_tool_rounds):
+        budget = max(1, self.config.max_tool_rounds)
+        for step in range(1, budget + 1):
             if self._cancel.is_set():
                 return "Stopped."
+            system = self._system_prompt() + (f"\n\n{self._context}" if self._context else "")
             kwargs: dict[str, Any] = {
                 "model": self.config.model,
-                "messages": [
-                    {"role": "system", "content": self._system_prompt() + (f"\n\n{self._context}" if self._context else "")},
-                    *self.history,
-                ],
+                "messages": [{"role": "system", "content": f"{system}\n\n{budget_note(step, budget)}"}, *self.history],
             }
             if self.registry.names():
                 kwargs["tools"] = self.registry.schemas()
@@ -174,7 +181,40 @@ class Brain:
                 events.bus.publish("tool_result", {"name": tc.function.name, "result": result})
                 self._record_call(tc.function.name, tc.function.arguments, result)
                 self.history.append({"role": "tool", "tool_call_id": tc.id, "content": result[:4000]})
-        return "I hit my step limit before finishing that."
+        return self._out_of_steps(budget)
+
+    def _out_of_steps(self, budget: int) -> str:
+        """All steps used and the task isn't finished: say what's done and what's left, and offer to continue.
+        The work so far stays in the history, so "continue" carries on from here with a fresh budget."""
+        self.resumable = True
+        done = [c["tool"] for c in self._turn_calls]
+        ask = (f"You have used all {budget} steps for this request and the task is not finished. Do not call any "
+               "tools. In two or three short sentences: say what you have done, what is still left, then ask if "
+               "you should continue.")
+        kwargs: dict[str, Any] = {
+            "model": self.config.model,
+            "messages": [{"role": "system", "content": self._system_prompt()}, *self.history,
+                         {"role": "user", "content": ask}],
+        }
+        if self.registry.names():  # some providers refuse a history with tool calls unless tools are declared
+            kwargs["tools"] = self.registry.schemas()
+            kwargs["tool_choice"] = "none"
+        summary = ""
+        try:
+            msg = self._ask_model(kwargs)
+            if not msg.tool_calls:
+                summary = (msg.content or "").strip()
+                self.final_spoken = self._spoken_now
+        except Cancelled:
+            return "Stopped."
+        except Exception as exc:  # the summary is a courtesy; never lose the reply over it
+            errors.log_info(f"summary after running out of steps failed: {exc}")
+        if not summary:
+            self.final_spoken = False
+            steps = f" I got through {len(done)} steps ({', '.join(dict.fromkeys(done))})." if done else ""
+            summary = f"I ran out of steps before finishing that.{steps} Shall I continue?"
+        self.history.append({"role": "assistant", "content": summary})
+        return summary
 
     def _system_prompt(self) -> str:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
@@ -305,10 +345,28 @@ class Brain:
         if len(self.history) <= MAX_HISTORY:
             return
         cut = len(self.history) - MAX_HISTORY
+        # Keep the task in progress whole (it may be continued), unless it has grown far too long.
+        keep = next((i for i, m in enumerate(self.history) if m is self._task_start), None)
+        if keep is not None and len(self.history) - keep <= MAX_TASK_MESSAGES:
+            cut = min(cut, keep)
         # Never start the history on a tool result or the assistant turn that owns it.
         while cut < len(self.history) and self.history[cut]["role"] != "user":
             cut += 1
         self.history = self.history[cut:]
+
+
+def budget_note(step: int, budget: int) -> str:
+    """Told to the model on every step, so it can plan its work to fit."""
+    left = budget - step  # steps after this one
+    note = (f"Step budget: this is step {step} of {budget} for this request ({left} more after this). Each reply "
+            "with tool calls uses one step, however many tools it calls, so call independent tools together in "
+            "one step. Don't spend a step re-checking something a tool already confirmed.")
+    if left == 0:
+        note += (" This is your last step: if the task can't be finished in it, don't call tools; say what you "
+                 "have done, what is left, and ask if you should continue.")
+    elif left <= LOW_BUDGET:
+        note += " You are nearly out of steps: finish now, or make sure the next steps leave things in a clean state."
+    return note
 
 
 def _rate_headers(exc) -> dict[str, str]:

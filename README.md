@@ -361,7 +361,9 @@ headers = { Authorization = "Bearer ${REMOTE_TOKEN}" }
 
 A local server gets only basic environment variables (on Linux and macOS: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`) plus the ones you list. What it prints goes to `logs/mcp-<name>.log` in the data folder. A server that fails to start shows the reason in Settings and never stops Friday. Up to 60 tools per server are offered to the model. Only add servers you trust: a local one runs with your user rights, and the read-only marks come from the server itself.
 
-**Other options.** Max steps per request (how many tool calls it may chain), whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`, `[mcp]`).
+**Long tasks.** Each request gets a step budget (Settings > General > "Max steps per request", 8 by default). A step is one reply from the model with tool calls, so several tools called together count once. Friday is told on every step how many she has left, so she batches independent work and wraps up in time. If a task still doesn't fit, she says what she has done and what is left, and asks "Shall I continue?". Answer "yes" (by voice you don't need to say "Friday" first) and she carries on from where she stopped with a fresh budget; her earlier steps stay in the conversation. Any question she asks works the same way: for 8 seconds after she finishes asking, an answer needs no wake word.
+
+**Other options.** Max steps per request, whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`, `[mcp]`).
 
 ## Safety model
 

@@ -201,10 +201,13 @@ class Assistant:
         if not events.speaking.is_set():
             events.bus.publish("state", events.IDLE)
         print(f"[friday] {reply}", flush=True)
-        if spoken or turn == self._quiet_turn or turn != self._turn:
-            return reply  # already said sentence by sentence, or interrupted
-        if self.tts and self._speak_replies:
-            self.tts.say(reply)
-        else:
-            events.bus.publish("transcript", reply)
+        if turn == self._quiet_turn or turn != self._turn:
+            return reply  # interrupted, or a newer request
+        if not spoken:  # (otherwise it was already said sentence by sentence)
+            if self.tts and self._speak_replies:
+                self.tts.say(reply)
+            else:
+                events.bus.publish("transcript", reply)
+        if reply.rstrip().endswith("?"):  # "Shall I continue?", "Which file?": the answer needs no wake word
+            events.bus.publish("await_reply", None)
         return reply

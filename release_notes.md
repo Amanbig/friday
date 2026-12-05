@@ -4,6 +4,7 @@ Every version's notes are in [`release_notes/`](release_notes/), one file per ve
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v0.4.0](release_notes/v0.4.0.md) | unreleased | Long tasks: Friday plans within her step budget and offers to continue |
 | [v0.3.0](release_notes/v0.3.0.md) | 2026-12-05 | MCP servers, replies spoken as they arrive, update notifications |
 | [v0.2.0](release_notes/v0.2.0.md) | 2026-12-03 | Interrupt Friday by saying her name; answering a question stops it |
 | [v0.1.1](release_notes/v0.1.1.md) | 2026-12-03 | Linux packages start on Ubuntu 24.04+ / Debian 13+ / Fedora 40+, hotkeys in Linux packages, smaller downloads |

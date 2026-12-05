@@ -1605,3 +1605,126 @@ def test_mcp_failure_shows_what_the_server_printed(mcp):
     manager.wait_until_ready()
     status = manager.status()["crashy"]
     assert status["status"] == "error" and "GITHUB_TOKEN is not set" in status["error"], status
+
+
+# ---- step budget: knowing when to stop, and continuing ---------------------------------------------------
+def _budget_brain(script, rounds=3):
+    """A brain whose model follows `script(kwargs)`; every request is recorded."""
+    from friday.core.brain import Brain
+    from friday.core.config import LLMConfig
+    from friday.core.skills import SkillStore
+
+    reg = ToolRegistry()
+    done = []
+
+    @reg.register
+    def step(n: int) -> str:
+        """Do one part of the task."""
+        done.append(n)
+        return f"part {n} done"
+
+    seen = []
+
+    class Client:
+        class chat:
+            class completions:
+                @staticmethod
+                def create(**kw):
+                    seen.append(kw)
+                    return NS(choices=[NS(message=script(kw))])
+
+    mem = Memory(":memory:")
+    brain = Brain(LLMConfig("x", "http://x", "m", "k", rounds), reg, client=Client, memory=mem, skills=SkillStore(mem))
+    return brain, seen, done
+
+
+def _call(n):
+    return NS(content="", tool_calls=[NS(id=f"c{n}", function=NS(name="step", arguments=f'{{"n": {n}}}'))])
+
+
+def test_friday_is_told_her_step_budget():
+    from friday.core.brain import budget_note
+
+    assert "step 1 of 8" in budget_note(1, 8) and "together" in budget_note(1, 8)
+    assert "nearly out" in budget_note(6, 8) and "last step" not in budget_note(6, 8)
+    assert "last step" in budget_note(8, 8)
+
+    brain, seen, _ = _budget_brain(lambda kw: NS(content="Hi.", tool_calls=None))
+    brain.respond("hello")
+    assert "step 1 of 3" in seen[0]["messages"][0]["content"]
+
+
+def test_out_of_steps_summarises_and_continues_where_it_left_off():
+    counter = {"n": 0}
+
+    def script(kw):
+        last = kw["messages"][-1]
+        if kw.get("tool_choice") == "none":  # asked for a progress summary
+            assert "Do not call any tools" in last["content"]
+            return NS(content="I've done parts 1 to 3; parts 4 and 5 are left. Shall I continue?", tool_calls=None)
+        if counter["n"] < 5:
+            counter["n"] += 1
+            return _call(counter["n"])
+        return NS(content="All five parts are done.", tool_calls=None)
+
+    brain, seen, done = _budget_brain(script, rounds=3)
+    reply = brain.respond("do the five-part task")
+    assert reply.endswith("Shall I continue?") and done == [1, 2, 3] and brain.resumable
+    summary_request = seen[-1]
+    assert summary_request["tool_choice"] == "none" and summary_request["tools"]  # tools declared, not used
+    assert "Do not call any tools" not in str(brain.history)                     # the instruction isn't kept
+
+    reply = brain.respond("yes, continue")
+    assert reply == "All five parts are done." and done == [1, 2, 3, 4, 5] and not brain.resumable
+    # the continued request still saw the original task and the earlier steps
+    texts = str(seen[-1]["messages"])
+    assert "do the five-part task" in texts and "part 3 done" in texts
+
+
+def test_out_of_steps_without_a_summary_still_says_what_happened():
+    def script(kw):
+        if kw.get("tool_choice") == "none":
+            raise RuntimeError("provider can't do tool_choice")
+        return _call(len(done) + 1)
+
+    brain, _, done = _budget_brain(script, rounds=2)
+    reply = brain.respond("loop forever")
+    assert reply == "I ran out of steps before finishing that. I got through 2 steps (step). Shall I continue?"
+    assert brain.resumable
+
+
+def test_a_task_being_continued_is_not_trimmed_away():
+    from friday.core import brain as brain_mod
+
+    def script(kw):
+        if kw.get("tool_choice") == "none":
+            return NS(content="Half done. Shall I continue?", tool_calls=None)
+        return _call(len(done) + 1)
+
+    brain, _, done = _budget_brain(script, rounds=15)  # 15 steps = 30 messages, more than MAX_HISTORY
+    brain.respond("big task")
+    assert len(brain.history) > brain_mod.MAX_HISTORY
+    assert brain.history[0]["content"] == "big task"   # kept whole, so "continue" still knows the task
+    brain.resumable = False
+    brain.respond("something new")                      # a new task: the old one may be trimmed now
+    assert brain.history[0]["content"] != "big task"
+    assert brain.history[0]["role"] == "user"
+
+
+def test_a_question_opens_a_short_window_to_answer_without_the_wake_word(monkeypatch):
+    import time
+
+    from friday.core import events, voice_input
+
+    vi, commands = _listener()
+    monkeypatch.setattr(voice_input, "REPLY_WINDOW_S", 5)
+    vi._handle("yes")                                   # no question asked: ignored
+    assert commands == []
+    events.bus.publish("await_reply", None)
+    end = time.time() + 5
+    while vi._awaiting_command_until == 0 and time.time() < end:
+        time.sleep(0.05)
+    vi._handle("yes go ahead")
+    assert commands == ["yes go ahead"]
+    vi._handle("and another thing")                     # the window closes after one answer
+    assert commands == ["yes go ahead"]

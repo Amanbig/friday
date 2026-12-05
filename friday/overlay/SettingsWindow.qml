@@ -306,7 +306,7 @@ ApplicationWindow {
                 Field { id: keyField; objectName: "keyField"; echoMode: TextInput.Password }
                 FieldLabel { text: "Max steps per request" }
                 SpinBox { id: roundsBox; objectName: "roundsBox"; from: 1; to: 20; editable: true }
-                Hint { text: "How many tool calls Friday may chain for one request." }
+                Hint { text: "How many steps Friday may take for one request. She knows how many are left; if they run out, she says how far she got and asks whether to continue." }
                 FieldLabel { text: "Ask before running shell commands" }
                 ComboBox {
                     id: shellBox

@@ -23,6 +23,7 @@ MIN_SPEECH_S = 0.3
 END_SILENCE_S = 0.7
 MAX_UTTERANCE_S = 15
 FOLLOWUP_WINDOW_S = 6  # after wake word alone, how long we wait for the command
+REPLY_WINDOW_S = 8     # after Friday asks a question, how long an answer needs no wake word
 MIC_SILENT_S = 5.0     # an open mic delivers a block every 30 ms; nothing for this long means it's stuck
 # While Friday talks the mic still listens, but only for her name, "stop", or a yes/no answer.
 BARGE_FACTOR = 2.5         # how much louder than her own voice in the mic you need to be
@@ -78,6 +79,7 @@ class VoiceInput:
         self._echo_level = 0.0                     # how loud her own voice is in the mic
         self._awaiting_command_until = 0.0
         events.bus.subscribe("speech_text", self._remember_spoken)
+        events.bus.subscribe("await_reply", self._await_reply)  # Friday asked something: answer without her name
         self._restart = threading.Event()  # set to reopen the mic (e.g. after changing the device)
         self._thread: threading.Thread | None = None
         self._model = None
@@ -206,7 +208,7 @@ class VoiceInput:
             self._awaiting_command_until = 0.0
         elif heard:
             self._ask_for_command()
-        elif in_followup:
+        elif in_followup and not self.is_echo(text):
             self._dispatch(text)
             self._awaiting_command_until = 0.0
         else:
@@ -230,6 +232,19 @@ class VoiceInput:
             self._dispatch(command)
         else:
             self._ask_for_command()
+
+    def _await_reply(self, _payload=None) -> None:
+        """Once she has finished asking, the next few seconds of speech are the answer (no "Friday" needed)."""
+        def wait() -> None:
+            end = time.time() + 2  # the question may still be queued for speaking
+            while not events.speaking.is_set() and time.time() < end and not self._stop.is_set():
+                time.sleep(0.05)
+            end = time.time() + 120
+            while events.speaking.is_set() and time.time() < end and not self._stop.is_set():
+                time.sleep(0.05)
+            self._awaiting_command_until = time.time() + REPLY_WINDOW_S
+
+        threading.Thread(target=wait, daemon=True, name="await-reply").start()
 
     def _ask_for_command(self) -> None:
         self._awaiting_command_until = time.time() + FOLLOWUP_WINDOW_S
