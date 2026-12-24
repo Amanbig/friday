@@ -200,8 +200,8 @@ The HUD shows what Friday is doing (plus a subtle live efficiency pill showing t
 |---|---|---|
 | Arc Reactor (`reactor`, default) | `420×560` | Full animated arc reactor, pulsing state pill, frosted transcript card, usage pill, and command bar |
 | Glowing Orb (`orb`) | `300×390` | Clean breathing halo and sphere with minimal rings |
-| Compact Bar (`compact`) | `400×168` | Sleek horizontal corner bar with mini pulsing indicator, single-line transcript, usage line, and inline command box |
-| Minimal Pill (`minimal`) | `370×112` | Ultra-light floating pill with near-zero animation overhead (battery friendly) |
+| Compact Bar (`compact`) | `420×128` | Sleek Dynamic-Island-inspired corner card with glowing mini orb, inline state/usage row, single-line transcript, and command box |
+| Minimal Pill (`minimal`) | `410×68` | True single-line Dynamic Island pill with 3-bar mini equalizer, inline input, and near-zero overhead |
 
 The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it. In **Settings > Interface > HUD Label & Status Pill** you can also change the **assistant name** (e.g. `NOVA` or `JARVIS` — applied to the HUD, placeholder, system prompt, and personality identity while the app itself stays **Friday**; wake words remain configurable in **Settings > Listening**) and independently show or hide the name, status word, spoken reply text (errors always still show), and live efficiency pill.
 

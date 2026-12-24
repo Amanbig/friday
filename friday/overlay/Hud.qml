@@ -19,8 +19,8 @@ ApplicationWindow {
         return n !== "" ? n : s
     }
 
-    width: isReactor ? 420 : (isOrb ? 300 : (isCompact ? 400 : 370))
-    height: isReactor ? 560 : (isOrb ? 390 : (isCompact ? 168 : 112))
+    width: isReactor ? 420 : (isOrb ? 300 : (isCompact ? 420 : 410))
+    height: isReactor ? 560 : (isOrb ? 390 : (isCompact ? (showBar ? 128 : 78) : 68))
     visible: true
     color: "transparent"
     title: "Friday"
@@ -40,7 +40,7 @@ ApplicationWindow {
 
     // Text bar: "always" shows it, "hotkey" shows it on the shortcut (or from the menu), "hidden" never.
     property bool barShown: bridge.textBarMode === "always"
-    property bool hudHovered: hoverArea.containsMouse || input.activeFocus
+    property bool hudHovered: hoverArea.containsMouse || input.activeFocus || minimalInput.activeFocus
                               || gearMouse.containsMouse || stopMouse.containsMouse || quitMouse.containsMouse
     property bool _manualDrag: false
     property real _dragStartX: 0
@@ -50,13 +50,15 @@ ApplicationWindow {
         if (bridge.textBarMode === "hidden") return
         if (bridge.textBarMode === "always") {
             requestActivate()
-            input.forceActiveFocus()
+            if (win.isMinimal) minimalInput.forceActiveFocus()
+            else input.forceActiveFocus()
             return
         }
         barShown = !barShown
         if (barShown) {
             requestActivate()
-            input.forceActiveFocus()
+            if (win.isMinimal) minimalInput.forceActiveFocus()
+            else input.forceActiveFocus()
         }
     }
 
@@ -125,15 +127,27 @@ ApplicationWindow {
         function onTextBarModeChanged() { win.barShown = (bridge.textBarMode === "always") }
     }
 
-    // ---- Surface backdrop for Compact & Minimal styles --------------------------------------------
+    // ---- Surface backdrop for Compact & Minimal styles (Dynamic Island glass) --------------------
     Rectangle {
         visible: win.isCompact || win.isMinimal
         anchors.fill: parent
         anchors.margins: 4
-        radius: win.isMinimal ? 20 : 14
-        color: "#e6081424"
+        radius: win.isMinimal ? Math.round(height / 2) : 16
+        color: "#ed071323"
         border.width: 1
-        border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.42)
+        border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, win.isMinimal ? 0.55 : 0.45)
+
+        // Subtle luminous top sheen for glass depth.
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.topMargin: 1
+            anchors.leftMargin: win.isMinimal ? 26 : 18
+            anchors.rightMargin: win.isMinimal ? 26 : 18
+            height: 1
+            color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.35)
+        }
     }
 
     // ---- Style 1: Full Arc Reactor ----------------------------------------------------------------
@@ -205,76 +219,209 @@ ApplicationWindow {
         }
     }
 
-    // ---- Compact / Minimal mini indicator dot/orb -------------------------------------------------
+    // ---- Style 3: Compact Bar (clean two-row card, zero clipping) ---------------------------------
     RowLayout {
         id: compactHeader
-        visible: win.isCompact || win.isMinimal
+        visible: win.isCompact
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: quickActions.left
-        anchors.topMargin: win.isMinimal ? 14 : 16
-        anchors.leftMargin: 18
-        anchors.rightMargin: 8
-        spacing: 10
+        anchors.topMargin: 14
+        anchors.leftMargin: 16
+        anchors.rightMargin: 10
+        height: 44
+        spacing: 12
 
+        // Mini glowing core orb
         Rectangle {
-            Layout.preferredWidth: win.isMinimal ? 12 : 28
-            Layout.preferredHeight: win.isMinimal ? 12 : 28
-            radius: width / 2
-            color: win.accent
-            border.width: win.isMinimal ? 0 : 2
-            border.color: Qt.rgba(1, 1, 1, 0.4)
-            SequentialAnimation on opacity {
-                running: (win.isCompact || win.isMinimal) && bridge.state !== "idle"
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.35; duration: 450 }
-                NumberAnimation { to: 1.0; duration: 450 }
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            Layout.alignment: Qt.AlignVCenter
+            radius: 16
+            color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
+            border.width: 1.5
+            border.color: win.accent
+            Rectangle {
+                anchors.centerIn: parent
+                width: 12 + bridge.level * 10
+                height: width
+                radius: width / 2
+                color: win.accent
+                Behavior on width { NumberAnimation { duration: 80 } }
+                SequentialAnimation on opacity {
+                    running: win.isCompact && bridge.state !== "idle"
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.4; duration: 420 }
+                    NumberAnimation { to: 1.0; duration: 420 }
+                }
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 1
-            Text {
-                visible: win.statusPillText !== ""
-                text: win.statusPillText
-                color: win.accent
-                font.family: bridge.monoFont
-                font.pixelSize: win.isMinimal ? 10 : 11
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.4
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 2
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    visible: win.statusPillText !== ""
+                    text: win.statusPillText
+                    color: win.accent
+                    font.family: bridge.monoFont
+                    font.pixelSize: 11
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1.3
+                    elide: Text.ElideRight
+                }
+                Text {
+                    visible: bridge.showUsage && bridge.usageSummary !== ""
+                    Layout.fillWidth: true
+                    text: bridge.usageSummary
+                    color: "#5f8dc2"
+                    font.family: bridge.monoFont
+                    font.pixelSize: 9
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignRight
+                }
             }
             Text {
-                visible: win.isCompact && bridge.showTranscript && bridge.transcript !== ""
+                visible: bridge.showTranscript && bridge.transcript !== ""
                 Layout.fillWidth: true
                 text: bridge.transcript
-                color: "#d8ecff"
+                color: "#e2f0ff"
                 font.family: bridge.monoFont
                 font.pixelSize: 11
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
-            Text {
-                visible: win.isMinimal && bridge.showUsage && bridge.usageSummary !== ""
-                Layout.fillWidth: true
-                text: bridge.usageSummary
-                color: "#6f9fd1"
-                font.family: bridge.monoFont
-                font.pixelSize: 9
-                elide: Text.ElideRight
-            }
         }
     }
 
-    // ---- Floating quick-action pills --------------------------------------------------------------
+    // ---- Style 4: Minimal Pill (true single-line Dynamic Island) ----------------------------------
+    RowLayout {
+        id: minimalRow
+        visible: win.isMinimal
+        anchors.fill: parent
+        anchors.topMargin: 8
+        anchors.bottomMargin: 8
+        anchors.leftMargin: 18
+        anchors.rightMargin: 14
+        spacing: 10
+
+        // Live 3-bar mini equalizer indicator
+        Row {
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 3
+            Repeater {
+                model: 3
+                Rectangle {
+                    property real baseH: index === 1 ? 16 : 9
+                    property real pulse: 1.0
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 3
+                    height: Math.max(5, Math.min(22, baseH * pulse + bridge.level * (index === 1 ? 12 : 8)))
+                    radius: 2
+                    color: win.accent
+                    SequentialAnimation on pulse {
+                        running: win.isMinimal && bridge.state !== "idle"
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.45; duration: 300 + index * 110; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1.18; duration: 300 + index * 110; easing.type: Easing.InOutSine }
+                    }
+                }
+            }
+        }
+
+        TextField {
+            id: minimalInput
+            visible: win.showBar
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            placeholderText: win.statusPillText !== "" ? win.statusPillText + "  \u2014  Ask..." : "Ask " + win.displayName + "..."
+            color: "#e2f0ff"
+            placeholderTextColor: "#7597bf"
+            selectionColor: "#2563c4"
+            font.family: bridge.monoFont
+            font.pixelSize: 12
+            verticalAlignment: Text.AlignVCenter
+            background: Item {}
+            onAccepted: {
+                if (text.trim() !== "") {
+                    bridge.submit(text)
+                    text = ""
+                    if (bridge.textBarMode === "hotkey") win.barShown = false
+                }
+            }
+            Keys.onEscapePressed: {
+                text = ""
+                focus = false
+                if (bridge.textBarMode === "hotkey") win.barShown = false
+            }
+        }
+        Text {
+            visible: !win.showBar
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignVCenter
+            text: (bridge.showTranscript && bridge.transcript !== "") ? bridge.transcript : (win.statusPillText || win.displayName)
+            color: (bridge.showTranscript && bridge.transcript !== "") ? "#e2f0ff" : win.accent
+            font.family: bridge.monoFont
+            font.pixelSize: 12
+            elide: Text.ElideRight
+        }
+
+        Rectangle {
+            visible: win.showBar && minimalInput.text.trim() !== ""
+            Layout.preferredWidth: 28; Layout.preferredHeight: 28; radius: 14
+            Layout.alignment: Qt.AlignVCenter
+            color: minSendMouse.containsMouse ? "#3a84f0" : "#2563c4"
+            Text { anchors.centerIn: parent; text: "\u21b5"; color: "#ffffff"; font.pixelSize: 13 }
+            MouseArea {
+                id: minSendMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                    if (minimalInput.text.trim() !== "") {
+                        bridge.submit(minimalInput.text)
+                        minimalInput.text = ""
+                        if (bridge.textBarMode === "hotkey") win.barShown = false
+                    }
+                }
+            }
+        }
+        Rectangle {
+            visible: bridge.state !== "idle"
+            Layout.preferredWidth: 42; Layout.preferredHeight: 24; radius: 12
+            Layout.alignment: Qt.AlignVCenter
+            color: minStopMouse.containsMouse ? "#aa8c2430" : "#1c1220"
+            border.width: 1; border.color: "#ff6b6b"
+            Text { anchors.centerIn: parent; text: "STOP"; color: "#ffb8b8"; font.pixelSize: 9; font.weight: Font.Bold }
+            MouseArea { id: minStopMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bridge.stop() }
+        }
+        Rectangle {
+            Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 13
+            Layout.alignment: Qt.AlignVCenter
+            color: minGearMouse.containsMouse ? "#18345c" : "transparent"
+            Text { anchors.centerIn: parent; text: "\u2699"; color: "#9bc0e8"; font.pixelSize: 13 }
+            MouseArea { id: minGearMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: settings.open() }
+        }
+        Rectangle {
+            Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 12
+            Layout.alignment: Qt.AlignVCenter
+            color: minQuitMouse.containsMouse ? "#8c2430" : "transparent"
+            Text { anchors.centerIn: parent; text: "\u00d7"; color: minQuitMouse.containsMouse ? "#ffffff" : "#7597bf"; font.pixelSize: 14 }
+            MouseArea { id: minQuitMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: bridge.quit() }
+        }
+    }
+
+    // ---- Floating quick-action pills (Reactor, Orb & Compact) -------------------------------------
     Row {
         id: quickActions
+        visible: !win.isMinimal
         anchors.top: parent.top
         anchors.right: parent.right
-        anchors.topMargin: (win.isCompact || win.isMinimal) ? 14 : 12
-        anchors.rightMargin: (win.isCompact || win.isMinimal) ? 16 : 20
+        anchors.topMargin: win.isCompact ? 24 : 12
+        anchors.rightMargin: win.isCompact ? 14 : 20
         spacing: 6
-        opacity: (win.hudHovered || bridge.state !== "idle" || win.isCompact || win.isMinimal) ? 0.95 : 0.0
+        opacity: (win.hudHovered || bridge.state !== "idle" || win.isCompact) ? 0.95 : 0.0
         Behavior on opacity { NumberAnimation { duration: 180 } }
 
         Rectangle {
@@ -411,21 +558,7 @@ ApplicationWindow {
         }
     }
 
-    // Compact-style live usage line tucked above the input bar.
-    Text {
-        visible: win.isCompact && bridge.showUsage && bridge.usageSummary !== ""
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: inputWrap.top
-        anchors.leftMargin: 18
-        anchors.rightMargin: 18
-        anchors.bottomMargin: 4
-        text: bridge.usageSummary
-        color: "#6b9bd0"
-        font.family: bridge.monoFont
-        font.pixelSize: 10
-        elide: Text.ElideRight
-    }
+    // (Compact usage readout is shown inline inside compactHeader now.)
 
     // Old text fades out a few seconds after Friday goes idle, so nothing stays stuck on screen.
     Timer {
@@ -482,17 +615,18 @@ ApplicationWindow {
         function onErrorChanged() { if (bridge.error !== "") errorTimer.restart() }
     }
 
-    // ---- Command Bar (shared across all 4 styles) -------------------------------------------------
+    // ---- Command Bar (Reactor, Orb & Compact; Minimal uses inline input) --------------------------
     Rectangle {
         id: inputWrap
-        visible: win.showBar
+        visible: win.showBar && !win.isMinimal
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: win.isMinimal ? 12 : (win.isCompact ? 14 : 18)
-        height: win.isMinimal ? 34 : (win.isCompact ? 38 : 44)
-        radius: win.isMinimal ? 10 : 11
-        color: (win.isCompact || win.isMinimal) ? "#0e2038" : "#de081424"
+        anchors.margins: win.isCompact ? 14 : 18
+        anchors.topMargin: 0
+        height: win.isCompact ? 40 : 44
+        radius: win.isCompact ? 12 : 11
+        color: win.isCompact ? "#0d2038" : "#de081424"
         border.width: 1
         border.color: input.activeFocus ? win.accent : "#254369"
 

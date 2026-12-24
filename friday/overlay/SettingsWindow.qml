@@ -1236,10 +1236,10 @@ ApplicationWindow {
                                         border.color: selected ? "#4c9aff" : (cardMouse.containsMouse ? "#2f5787" : "#1c3657")
                                         Behavior on color { ColorAnimation { duration: 120 } }
 
-                                        // Top-right selected badge
+                                        // Bottom-right selected badge (never overlaps the preview widget!)
                                         Pill {
                                             visible: parent.selected
-                                            anchors.top: parent.top
+                                            anchors.bottom: parent.bottom
                                             anchors.right: parent.right
                                             anchors.margins: 8
                                             text: "Selected"
@@ -1252,8 +1252,8 @@ ApplicationWindow {
                                             anchors.top: parent.top
                                             anchors.left: parent.left
                                             anchors.right: parent.right
-                                            anchors.topMargin: 10
-                                            height: 64
+                                            anchors.topMargin: 12
+                                            height: 60
                                             clip: true
 
                                             // 0: Arc Reactor mini live animation
@@ -1335,56 +1335,75 @@ ApplicationWindow {
                                                 }
                                             }
 
-                                            // 2: Compact Bar mini live animation
+                                            // 2: Compact Bar mini live animation (ring orb + 2-row glass card)
                                             Rectangle {
                                                 visible: modelData.key === "compact"
                                                 anchors.centerIn: parent
-                                                width: 150; height: 48; radius: 9
-                                                color: "#0c1d34"
-                                                border.width: 1; border.color: "#663a8dff"
+                                                width: 162; height: 50; radius: 10
+                                                color: "#09182b"
+                                                border.width: 1; border.color: "#6635e0ff"
                                                 Column {
                                                     anchors.fill: parent
                                                     anchors.margins: 7
                                                     spacing: 5
                                                     Row {
-                                                        spacing: 6
+                                                        spacing: 7
                                                         Rectangle {
-                                                            width: 10; height: 10; radius: 5; color: "#35e0ff"
-                                                            SequentialAnimation on opacity {
-                                                                running: hudStyleBox.animatePreviews && modelData.key === "compact"
-                                                                loops: Animation.Infinite
-                                                                NumberAnimation { to: 0.3; duration: 600 }
-                                                                NumberAnimation { to: 1.0; duration: 600 }
+                                                            width: 16; height: 16; radius: 8
+                                                            color: "#2235e0ff"; border.width: 1.2; border.color: "#35e0ff"
+                                                            Rectangle {
+                                                                anchors.centerIn: parent; width: 6; height: 6; radius: 3; color: "#35e0ff"
+                                                                SequentialAnimation on opacity {
+                                                                    running: hudStyleBox.animatePreviews && modelData.key === "compact"
+                                                                    loops: Animation.Infinite
+                                                                    NumberAnimation { to: 0.3; duration: 550 }
+                                                                    NumberAnimation { to: 1.0; duration: 550 }
+                                                                }
                                                             }
                                                         }
-                                                        Rectangle { width: 58; height: 5; radius: 2; color: "#7bb5ff"; anchors.verticalCenter: parent.verticalCenter }
-                                                        Rectangle { width: 22; height: 5; radius: 2; color: "#35557a"; anchors.verticalCenter: parent.verticalCenter }
+                                                        Column {
+                                                            anchors.verticalCenter: parent.verticalCenter
+                                                            spacing: 2
+                                                            Rectangle { width: 58; height: 4; radius: 2; color: "#35e0ff" }
+                                                            Rectangle { width: 84; height: 3; radius: 1.5; color: "#8fb4dd"; opacity: 0.7 }
+                                                        }
                                                     }
-                                                    Rectangle { width: parent.width; height: 15; radius: 5; color: "#11294a"; border.width: 1; border.color: "#294c78" }
+                                                    Rectangle { width: parent.width; height: 15; radius: 6; color: "#0f2440"; border.width: 1; border.color: "#284c78" }
                                                 }
                                             }
 
-                                            // 3: Minimal Pill mini live animation
+                                            // 3: Minimal Pill mini live animation (Dynamic Island with 3-bar equalizer)
                                             Rectangle {
                                                 visible: modelData.key === "minimal"
                                                 anchors.centerIn: parent
-                                                width: 138; height: 30; radius: 15
-                                                color: "#0c1d34"
-                                                border.width: 1; border.color: "#66ffb347"
+                                                width: 166; height: 34; radius: 17
+                                                color: "#09182b"
+                                                border.width: 1; border.color: "#77ffb347"
                                                 Row {
-                                                    anchors.centerIn: parent
-                                                    spacing: 7
-                                                    Rectangle {
-                                                        width: 8; height: 8; radius: 4; color: "#ffb347"
-                                                        SequentialAnimation on opacity {
-                                                            running: hudStyleBox.animatePreviews && modelData.key === "minimal"
-                                                            loops: Animation.Infinite
-                                                            NumberAnimation { to: 0.25; duration: 750 }
-                                                            NumberAnimation { to: 1.0; duration: 750 }
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 12; anchors.rightMargin: 10
+                                                    spacing: 8
+                                                    Row {
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                        spacing: 2.5
+                                                        Repeater {
+                                                            model: 3
+                                                            Rectangle {
+                                                                property real pulse: 1.0
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                width: 2.5; height: (index === 1 ? 13 : 7) * pulse; radius: 1.2
+                                                                color: "#ffb347"
+                                                                SequentialAnimation on pulse {
+                                                                    running: hudStyleBox.animatePreviews && modelData.key === "minimal"
+                                                                    loops: Animation.Infinite
+                                                                    NumberAnimation { to: 0.5; duration: 360 + index * 100 }
+                                                                    NumberAnimation { to: 1.2; duration: 360 + index * 100 }
+                                                                }
+                                                            }
                                                         }
                                                     }
-                                                    Rectangle { width: 64; height: 5; radius: 2; color: "#c9e0ff"; anchors.verticalCenter: parent.verticalCenter }
-                                                    Rectangle { width: 16; height: 12; radius: 4; color: "#2563c4"; anchors.verticalCenter: parent.verticalCenter }
+                                                    Rectangle { width: 78; height: 5; radius: 2.5; color: "#cfe4ff"; opacity: 0.75; anchors.verticalCenter: parent.verticalCenter }
+                                                    Rectangle { width: 16; height: 16; radius: 8; color: "#2563c4"; anchors.verticalCenter: parent.verticalCenter }
                                                 }
                                             }
                                         }
