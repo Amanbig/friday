@@ -31,6 +31,7 @@ class LLMConfig:
     model_routing: bool = True # route simple turns to fast_model when configured
     fast_model: str = ""       # optional cheaper/faster model for simple single-intent turns
     max_turn_tokens: int = 0   # optional per-turn total token cap (0 = unlimited)
+    assistant_name: str = "F.R.I.D.A.Y"  # HUD & prompt identity name (app itself stays Friday)
 
 
 def ensure_user_files() -> None:
@@ -144,6 +145,7 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         model_routing=bool(llm.get("model_routing", True)),
         fast_model=os.environ.get("FRIDAY_FAST_MODEL", str(p.get("fast_model") or llm.get("fast_model") or "")).strip(),
         max_turn_tokens=max(0, int(llm.get("max_turn_tokens", 0))),
+        assistant_name=str(ui_settings(data).get("assistant_name", "F.R.I.D.A.Y")).strip() or "F.R.I.D.A.Y",
     )
 
 

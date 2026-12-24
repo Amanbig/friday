@@ -507,7 +507,11 @@ ApplicationWindow {
                 objectName: "input"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                placeholderText: win.isMinimal ? "Ask " + win.displayName + "..." : "Ask " + win.displayName + ", or say \"Friday\"..."
+                placeholderText: win.isMinimal
+                    ? "Ask " + win.displayName + "..."
+                    : (win.displayName.replace(/\./g, "").toLowerCase() === "friday"
+                       ? "Ask " + win.displayName + ", or say \"Friday\"..."
+                       : "Ask " + win.displayName + ", or use your wake word...")
                 color: "#e2f0ff"
                 placeholderTextColor: "#617fa3"
                 selectionColor: "#2563c4"

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import time
 from typing import Any, Callable
@@ -361,7 +362,20 @@ class Brain:
     def _system_prompt(self) -> str:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
         address = self.config.address_as.strip() or "the user"
-        parts = [prompt.replace("{address_as}", address), self.config.personality, static_environment()]
+        persona = self.config.personality
+        custom_name = (getattr(self.config, "assistant_name", "F.R.I.D.A.Y") or "F.R.I.D.A.Y").strip()
+        if custom_name.replace(".", "").lower() != "friday":
+            spoken = custom_name.replace(".", "") if re.fullmatch(r"(?:[A-Za-z]\.){2,}[A-Za-z]\.?", custom_name) else custom_name
+            if not self.config.system_prompt:
+                prompt = prompt.replace(
+                    "You are Friday, the AI assistant from the Iron Man films,",
+                    f"You are {spoken}, an AI assistant",
+                )
+            else:
+                prompt = re.sub(r"\bYou are Friday\b", f"You are {spoken}", prompt, flags=re.I)
+            persona = re.sub(r"\bYou are FRIDAY:", f"You are {spoken}:", persona)
+            persona = persona + f"\n- Your name is {spoken}. Introduce and refer to yourself as {spoken}."
+        parts = [prompt.replace("{address_as}", address), persona, static_environment()]
         return "\n\n".join(p for p in parts if p)
 
     def _ask_model(self, kwargs: dict, tools_sent: int = 0):

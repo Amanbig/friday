@@ -570,6 +570,24 @@ def test_hud_label_and_name_round_trip(isolated_home):
     assert settings.save({"assistant_name": "   "})[0]
     assert cfg_mod.ui_settings()["assistant_name"] == "F.R.I.D.A.Y"
 
+    # Custom assistant_name also updates system prompt & personality identity.
+    mem = Memory(":memory:")
+    default_cfg = LLMConfig("openai", "http://x", "m", "k", 4, personality="You are FRIDAY: calm.", assistant_name="F.R.I.D.A.Y")
+    default_prompt = Brain(default_cfg, ToolRegistry(), client=object(), memory=mem, skills=SkillStore(mem))._system_prompt()
+    assert "You are Friday, the AI assistant from the Iron Man films" in default_prompt
+
+    nova_cfg = LLMConfig("openai", "http://x", "m", "k", 4, personality="You are FRIDAY: calm.", assistant_name="N.O.V.A")
+    nova_prompt = Brain(nova_cfg, ToolRegistry(), client=object(), memory=mem, skills=SkillStore(mem))._system_prompt()
+    assert "You are NOVA, an AI assistant" in nova_prompt
+    assert "You are NOVA: calm." in nova_prompt
+    assert "Your name is NOVA" in nova_prompt
+    assert "Iron Man" not in nova_prompt
+
+    # Custom user system prompt also gets "You are Friday" replaced cleanly.
+    custom_cfg = LLMConfig("openai", "http://x", "m", "k", 4, system_prompt="You are Friday, be concise.", assistant_name="Atlas")
+    custom_prompt = Brain(custom_cfg, ToolRegistry(), client=object(), memory=mem, skills=SkillStore(mem))._system_prompt()
+    assert "You are Atlas, be concise." in custom_prompt and "Your name is Atlas" in custom_prompt
+
 
 def test_mcp_schema_compaction_keeps_param_named_title():
     from friday.core import mcp_client

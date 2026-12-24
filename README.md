@@ -203,7 +203,7 @@ The HUD shows what Friday is doing (plus a subtle live efficiency pill showing t
 | Compact Bar (`compact`) | `400×168` | Sleek horizontal corner bar with mini pulsing indicator, single-line transcript, usage line, and inline command box |
 | Minimal Pill (`minimal`) | `370×112` | Ultra-light floating pill with near-zero animation overhead (battery friendly) |
 
-The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it. In **Settings > Interface > HUD Label & Status Pill** you can also change the HUD display name (e.g. `JARVIS` — the app itself stays **Friday**) and independently show or hide the name, status word, and live efficiency pill.
+The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it. In **Settings > Interface > HUD Label & Status Pill** you can also change the **assistant name** (e.g. `NOVA` or `JARVIS` — applied to the HUD, placeholder, system prompt, and personality identity while the app itself stays **Friday**; wake words remain configurable in **Settings > Listening**) and independently show or hide the name, status word, and live efficiency pill.
 
 Things to try:
 

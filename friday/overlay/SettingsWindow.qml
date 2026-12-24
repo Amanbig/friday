@@ -1430,7 +1430,7 @@ ApplicationWindow {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 4
-                                    FieldLabel { text: "Assistant display name (app stays Friday)"; Layout.topMargin: 0 }
+                                    FieldLabel { text: "Assistant name (HUD & prompt; app stays Friday)"; Layout.topMargin: 0 }
                                     Field {
                                         id: assistantNameField
                                         objectName: "assistantNameField"
