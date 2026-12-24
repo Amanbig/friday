@@ -117,7 +117,7 @@ Friday talks to any OpenAI-compatible chat API. Pick a provider and paste its ke
 | `lmstudio` | Free, local | Install [LM Studio](https://lmstudio.ai), download a model, start its local server. No key. |
 | `ollama` | Free, local | Install [Ollama](https://ollama.com), then `ollama pull qwen2.5:3b` and `ollama pull moondream` (screen reading). No key. |
 
-**Picking a model.** In Settings > General, Friday asks the provider which models your key can use and lists them in the Model and Vision model dropdowns. When the provider says what each model can do (Mistral and OpenRouter do), the Model list only shows models that can use tools and the Vision list only models that read images, so speech models like Voxtral don't appear. Pick a capable model: small ones (8B and under) often answer instead of acting, or misuse tools. With 40 tools, each request carries about 3,000 tokens of tool descriptions, which matters on free tiers with token limits.
+**Picking a model.** In Settings > Models, Friday asks the provider which models your key can use and lists them in the Primary, Fast and Vision model dropdowns. When the provider says what each model can do (Mistral and OpenRouter do), the chat lists only show models that can use tools and the Vision list only models that read images, so speech models like Voxtral don't appear. Pick a capable model: small ones (8B and under) often answer instead of acting, or misuse tools. With **tool routing** enabled (on by default), Friday sends a lean core plus the most relevant tools instead of all 46+ built-in and MCP tool schemas — cutting tool-schema overhead by **~68% on average** (and **85%+** with MCP servers attached). You can also set an optional **Fast model** so simple single-intent turns run cheaply and automatically escalate to your primary model on complex requests, errors, or multi-step work.
 
 **Rate limits.** Free tiers allow only a few requests per second or minute, and one spoken request can take several (one per tool step). When the provider says "too many requests", Friday waits as long as it asks (up to 20 seconds, three tries) with a countdown in the HUD, instead of failing straight away. Stop cancels the wait. This happens when you open Settings or switch provider (if a key is saved), or when you press **Load models** after pasting a new key. Embedding, speech and image-only models are left out. You can still type any model name. Model names change often, so this list is the most reliable source. If a default in `config.toml` stops working, pick a current one here.
 
@@ -185,7 +185,7 @@ You can also type instead of speaking. Press Enter to send. Typing "stop" stops 
 
 In any mode, the shortcut focuses the bar if it is already showing. Change the shortcut in Settings. Window managers differ in how they hand keyboard focus to an always-on-top window. If the bar opens but won't take typing, click it once.
 
-The HUD shows what Friday is doing:
+The HUD shows what Friday is doing (plus a subtle live efficiency pill showing tokens, cache hits, routed tools, accessibility hits, and routing tier):
 
 | Colour | State |
 |---|---|
@@ -193,6 +193,17 @@ The HUD shows what Friday is doing:
 | Cyan | Listening |
 | Orange | Thinking or working |
 | Green | Speaking |
+
+**HUD styles.** Pick a style with live animated previews in **Settings > Interface > HUD Style & Preview** (applies immediately on Save):
+
+| Style | Size | Look & feel |
+|---|---|---|
+| Arc Reactor (`reactor`, default) | `420×560` | Full animated arc reactor, pulsing state pill, frosted transcript card, usage pill, and command bar |
+| Glowing Orb (`orb`) | `300×390` | Clean breathing halo and sphere with minimal rings |
+| Compact Bar (`compact`) | `400×168` | Sleek horizontal corner bar with mini pulsing indicator, single-line transcript, usage line, and inline command box |
+| Minimal Pill (`minimal`) | `370×112` | Ultra-light floating pill with near-zero animation overhead (battery friendly) |
+
+The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it.
 
 Things to try:
 
@@ -224,11 +235,11 @@ Things to try:
 | Files | `list_dir`, `read_file`, `write_file`, `find_files`, `make_folder`, `move_path`, `copy_path`, `open_path`, `trash_path` |
 | Web | `web_search` (no key needed), `read_webpage`, `get_weather` |
 | Everyday | `calculate` (exact maths), `set_timer`, `list_timers`, `cancel_timers`, `media_control` (play/pause, next, previous, mute), `clipboard_read`, `clipboard_write` |
-| Screen | `take_screenshot`, `look_at_screen` (needs a vision model) |
-| Mouse and keyboard | `click` (a target described in words; needs a vision model), `type_text`, `press_keys`, `scroll` |
+| Screen | `take_screenshot`, `look_at_screen` (frame-diff skips unchanged screens, optional `region="changed"` crop; needs a vision model) |
+| Mouse and keyboard | `click` (accessibility tree / DOM first with 0 vision tokens, falls back to vision), `desktop_actions` (batch up to 10 actions with before/after diff), `type_text`, `press_keys`, `scroll` |
 | Memory | `remember`, `recall`, `forget` |
 | Skills | `save_skill`, `run_skill`, `list_skills`, `delete_skill` |
-| Self-extension | `create_tool`, `remove_tool`, `list_tools` |
+| Self-extension | `create_tool`, `remove_tool`, `list_tools`, `load_tools` (activates routed/MCP tools on demand) |
 | MCP servers | Every tool of the [MCP servers](#mcp-servers) you add, named `mcp_<server>_<tool>` |
 
 ## Stopping it
@@ -253,6 +264,18 @@ Settings are in `~/.config/friday/config.toml` and your API keys in `~/.config/f
 [llm]
 provider = "groq"          # which [providers.*] section to use
 max_tool_rounds = 8        # max tool-calling steps per request
+tool_routing = true        # send lean core + relevant tools (load_tools fetches others)
+tool_top_k = 8             # max extra routed tools beyond the core set
+model_routing = true       # use fast_model for simple turns when set
+max_turn_tokens = 0        # optional per-turn token cap (0 = unlimited)
+
+[ui]
+hud_style = "reactor"      # reactor | orb | compact | minimal
+
+[computer]
+enabled = true
+confirm = "risky"
+prefer_accessibility = true  # try OS accessibility tree / DOM before vision when clicking
 
 [control]
 stop_hotkey = "<ctrl>+<shift>+<f12>"
@@ -260,6 +283,7 @@ stop_hotkey = "<ctrl>+<shift>+<f12>"
 [providers.groq]
 base_url = "https://api.groq.com/openai/v1"
 model = "openai/gpt-oss-120b"
+# fast_model = ""                   # optional cheaper/faster model for simple turns
 vision_model = "qwen/qwen3.8-27b"   # leave empty to disable screen reading
 api_key_env = "GROQ_API_KEY"                                  # name of the variable in .env
 ```
@@ -272,6 +296,7 @@ api_key_env = "GROQ_API_KEY"                                  # name of the vari
 |---|---|
 | `FRIDAY_PROVIDER` | Use this provider instead of `config.toml`'s. |
 | `FRIDAY_MODEL` | Override the chat model. |
+| `FRIDAY_FAST_MODEL` | Override the fast-tier model used for simple turns. |
 | `FRIDAY_VISION_MODEL` | Override the vision model. |
 
 **Where files go.** Nothing is stored in the project folder or the install folder, so you can update or uninstall without losing your setup. Run `friday --paths` to see the exact locations. The tools Friday writes for itself are kept in the **data** folder (`tools/`), not the config folder, and that folder is its own git repo so each tool can be rolled back.
@@ -362,13 +387,15 @@ headers = { Authorization = "Bearer ${REMOTE_TOKEN}" }
 
 A local server gets only basic environment variables (on Linux and macOS: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`) plus the ones you list. What it prints goes to `logs/mcp-<name>.log` in the data folder. A server that fails to start shows the reason in Settings and never stops Friday. Up to 60 tools per server are offered to the model. Only add servers you trust: a local one runs with your user rights, and the read-only marks come from the server itself.
 
-**Mouse and keyboard.** When there's no command for something, Friday uses apps the way you would: `click` finds a target you describe ("the Send button", "the second search result") with the vision model, `type_text` types into the focused window, `press_keys` presses shortcuts (`ctrl+t`, `alt+tab`) and `scroll` scrolls. To find a target she lays a numbered grid over a screenshot, asks the vision model which cell it's in, then zooms into that cell with a finer grid and asks again, so it works with any vision model; a click takes a few seconds. She prefers commands and shortcuts when they exist, since they're faster and more reliable.
+**Mouse and keyboard.** When there's no command for something, Friday uses apps the way you would: `click` tries the OS accessibility tree / browser DOM first (AT-SPI2 on Linux, UI Automation on Windows, Accessibility on macOS) for instant, **0-vision-token** clicks that work even with text-only models. If the target isn't found with high confidence (or is ambiguous/visual), it falls back to the vision model (single-pass coordinates/box when supported, or a coarse-to-fine numbered grid). `desktop_actions` batches up to 10 clicks, typing, shortcuts, scrolls, or waits into a single step and reports whether the screen changed. `type_text` types into the focused window, `press_keys` presses shortcuts (`ctrl+t`, `alt+tab`) and `scroll` scrolls. She prefers commands and shortcuts when they exist, since they're faster and more reliable.
 
-Typing never presses Enter by itself. She asks first before Enter, Delete and closing keys (Alt+F4, Ctrl+W, Cmd+Q...), and before clicking anything that looks like sending, buying, deleting, installing, signing out and similar. Settings > General can make her ask before every action, or turn mouse and keyboard control off (`[computer]` in `config.toml`). Sending the screen to a cloud provider asks once per session, the same permission as `look_at_screen`. If you typed the command into the HUD, she switches back to your window before typing. Not available under Wayland.
+Typing never presses Enter by itself. She asks first before Enter, Delete and closing keys (Alt+F4, Ctrl+W, Cmd+Q...), and before clicking anything that looks like sending, buying, deleting, installing, signing out and similar (for both accessibility and vision clicks). **Settings > Control** can make her ask before every action, toggle accessibility-first clicking, or turn mouse and keyboard control off (`[computer]` in `config.toml`). Sending the screen to a cloud provider asks once per session, the same permission as `look_at_screen`. If you typed the command into the HUD, she switches back to your window before typing. Not available under Wayland.
 
 **"This" means the window you're in.** Friday notes which window has the focus, skipping her own HUD, so typing a command into the HUD still refers to the window before it. Its app name and title go with each request, so "close this", "what's this page about" or "save this" have a meaning. Titles can be private (an e-mail subject, a document name) and go to your LLM provider, so you can turn this off in Settings > Interface or with `active_window = false` under `[context]`. Password managers only ever send their name. Linux needs X11 for this (Wayland gives apps no way to ask); on macOS only the app's name is known, not the window title.
 
-**Long tasks.** Each request gets a step budget (Settings > General > "Max steps per request", 8 by default). A step is one reply from the model with tool calls, so several tools called together count once. Friday is told on every step how many she has left, so she batches independent work and wraps up in time. If a task still doesn't fit, she says what she has done and what is left, and asks "Shall I continue?". Answer "yes" (by voice you don't need to say "Friday" first) and she carries on from where she stopped with a fresh budget; her earlier steps stay in the conversation. Any question she asks works the same way: for 8 seconds after she finishes asking, an answer needs no wake word.
+**Long tasks.** Each request gets a step budget (**Settings > Models** > "Max steps per request", 8 by default) and an optional **Turn token cap** (`0` = unlimited). A step is one reply from the model with tool calls, so several tools called together count once. Friday is told on every step how many she has left (kept out of the static system prompt so provider prompt caching keeps hitting), so she batches independent work and wraps up in time. If a task still doesn't fit, she says what she has done and what is left, and asks "Shall I continue?". Answer "yes" (by voice you don't need to say "Friday" first) and she carries on from where she stopped with a fresh budget; her earlier steps stay in the conversation, and older large tool outputs are compacted automatically so context stays lean. Any question she asks works the same way: for 8 seconds after she finishes asking, an answer needs no wake word.
+
+**Token efficiency.** By default Friday keeps the system prompt static for provider KV/prompt caching, routes only relevant tools per request (`tool_routing = true`, with `load_tools` to activate any other tool on demand), compacts older large tool outputs while keeping errors verbatim, guards against repeated identical calls, caches repeated `get_weather`/`read_webpage` lookups for 5 minutes, skips unchanged `look_at_screen` frames, compacts MCP tool schemas, reuses persistent vision HTTP clients, and optionally routes simple turns to a cheaper `fast_model` (**Settings > Models**). Live per-turn stats appear right below the HUD transcript and in the logs.
 
 **Other options.** Max steps per request, whether replies are spoken aloud, and both global shortcuts are in Settings. Everything is also a plain setting in `~/.config/friday/config.toml` (`[llm]`, `[ui]`, `[voice]`, `[control]`, `[updates]`, `[mcp]`).
 
@@ -378,7 +405,7 @@ Friday runs commands on your machine. By default it does ordinary work without a
 
 - **Shell commands run automatically unless they look risky.** Checking versions, creating folders and projects, `git clone`, `git commit`, user-level installs (`pip`, `uv`, `npm`, `cargo`) and reading files just run.
 - **Risky commands ask first**, out loud, with the reason, for example "I want to run the command rm -rf build. It deletes files. Okay?". Risky means deleting or overwriting files (`rm`, `>`, `sed -i`, `mv`), admin rights (`sudo`, `pkexec`), uninstalling, stopping programs or services, shutting down, `git push` and destructive git commands, piping a downloaded script into a shell, sending data to another machine (`curl -d`, `scp`), changing permissions, users, disks, firewall or system settings, writing to system folders, and anything touching private keys or passwords. The check covers every part of a chain (`a && b`), pipes and `$(...)`.
-- **Choose how cautious it is** in Settings > General > "Ask before running shell commands": only risky ones (default), anything that changes the system (only read-only commands run freely), or every command.
+- **Choose how cautious it is** in **Settings > Control** > "Ask before running shell commands": only risky ones (default), anything that changes the system (only read-only commands run freely), or every command.
 - **Other actions that ask:** replacing an existing file, moving or copying outside your home folder, closing a program, opening a file that runs as a program, moving something to the trash, adding a tool Friday wrote.
 - **Never run**, even if you agree: `rm -rf /`, `mkfs`, `dd` onto a disk, fork bombs, recursive `chmod` on `/`, formatting a drive. Closing system processes (the desktop, the display server, `explorer.exe`...) is refused too.
 - **The web stays outside.** `read_webpage` only reads public internet addresses, never this computer or your local network (router pages, other devices), even through a redirect. Page content is treated as information, not instructions.
@@ -414,7 +441,7 @@ The text after the colon is the provider's own reason. The full reply is in `fri
 Fixed. Gemini's thinking models attach a signature to each tool call that has to be sent back with the next request; Friday now does that (and keeps OpenRouter's `reasoning_details` for the same reason).
 
 **Web search finds nothing.**
-Search needs no key, but single engines sometimes refuse automated searches. Leave Settings > General > Web search engine on Auto, which tries several. If you pick one engine, Friday still falls back to Auto when it returns nothing.
+Search needs no key, but single engines sometimes refuse automated searches. Leave **Settings > Control** > Web search engine on Auto, which tries several. If you pick one engine, Friday still falls back to Auto when it returns nothing.
 
 **Friday starts but says it has no language model.**
 No API key is set for the chosen provider. Friday opens Settings automatically. Add the key and press Save. No restart is needed.
@@ -547,11 +574,15 @@ friday/core/
   assistant.py              wires brain, speech and hotkey; survives a bad config
   errors.py                 error reporting, log file, retrying loops
   events.py                 event bus between the core and the HUD
-  brain.py                  agent loop: LLM -> tools -> answer
+  brain.py                  agent loop: cache-safe prefix, compaction, guards, routing, token cap
+  tool_router.py            dynamic core + top-K tool selection (load_tools fallback)
+  model_router.py           fast/strong model tier routing and mid-turn escalation
+  usage.py                  token, prompt-cache, latency, vision and a11y telemetry
+  a11y.py                   cross-platform accessibility tree / DOM element lookup
   streaming.py              streamed replies, split into sentences to speak
   tools.py                  tool registry
   commands.py               "stop" and similar control phrases
-  prompt.py                 the built-in system prompt (how Friday operates)
+  prompt.py                 static built-in system prompt + dynamic time note
   personality.py            personality presets, humour, reply length, greetings
   voice_input.py            mic, wake word, speech-to-text
   voice_output.py           text-to-speech
@@ -559,7 +590,7 @@ friday/core/
   memory.py                 facts, past requests, ratings (SQLite)
   feedback.py               detects praise and complaints
   skills.py                 saved tool sequences
-  vision.py                 screen capture and image questions
+  vision.py                 screen capture, thumbnail diffing, screen cache and client reuse
   hotkey.py                 global stop hotkey
   mcp_client.py             MCP servers: connects them and registers their tools
   updates.py                checks GitHub Releases for a newer version

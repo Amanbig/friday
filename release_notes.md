@@ -4,6 +4,7 @@ Every version's notes are in [`release_notes/`](release_notes/), one file per ve
 
 | Version | Date | Highlights |
 |---|---|---|
+| [v0.4.0](release_notes/v0.4.0.md) | 2026-12-24 | 4 animated HUD styles, 68% fewer tool tokens, prompt caching, a11y/DOM-first clicking, batched desktop actions, fast/strong routing, redesigned Settings & Windows drag fix |
 | [v0.3.5](release_notes/v0.3.5.md) | 2026-12-07 | Mouse and keyboard control, long tasks continue, "this" means your window, Gemini 400 fix |
 | [v0.3.0](release_notes/v0.3.0.md) | 2026-12-05 | MCP servers, replies spoken as they arrive, update notifications |
 | [v0.2.0](release_notes/v0.2.0.md) | 2026-12-03 | Interrupt Friday by saying her name; answering a question stops it |
