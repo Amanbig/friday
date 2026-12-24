@@ -443,7 +443,8 @@ def test_prompt_describes_the_computer():
 
     env = environment()
     assert "OS:" in env and "home folder" in env and "Now:" in env
-    assert "Never say you lack the tools" in DEFAULT_SYSTEM_PROMPT and "personality" in DEFAULT_SYSTEM_PROMPT
+    assert "load_tools" in DEFAULT_SYSTEM_PROMPT and "desktop_actions" in DEFAULT_SYSTEM_PROMPT
+    assert "personality" in DEFAULT_SYSTEM_PROMPT
 
 
 def test_calculate_is_exact_and_safe():
@@ -714,8 +715,8 @@ def test_system_prompt_has_rules_then_personality_then_computer(isolated_home):
     mem = Memory(":memory:")
     prompt = Brain(config.load_llm_config(), ToolRegistry(), client=object(), memory=mem,
                    skills=SkillStore(mem))._system_prompt()
-    rules, persona, computer = prompt.index("What you can do:"), prompt.index("Your personality:"), prompt.index("The user's computer:")
-    assert rules < persona < computer and "warm, upbeat" in prompt
+    rules, persona, computer = prompt.index("Capabilities:"), prompt.index("Your personality:"), prompt.index("The user's computer:")
+    assert rules < persona < computer and "warm, upbeat" in prompt and "Now:" not in prompt
 
 
 def test_gemini_thought_signatures_are_sent_back(isolated_home):
@@ -1247,7 +1248,9 @@ def test_streamed_tool_calls_and_signatures_survive():
         assert brain.respond("weather in oslo?", on_sentence=heard.append) == "It is sunny in Oslo."
         assert heard == ["Let me check.", "It is sunny in Oslo."] and brain.final_spoken
         tool_msg = [m for m in server.requests[1]["messages"] if m["role"] == "tool"][0]
-        assert tool_msg["content"] == "Sunny in Oslo"
+        assert tool_msg["content"].startswith("Sunny in Oslo")
+        assert "step 2 of 8" in tool_msg["content"]
+        assert server.requests[0]["messages"][0]["content"] == server.requests[1]["messages"][0]["content"]
     finally:
         server.close()
 
@@ -1714,7 +1717,8 @@ def test_friday_is_told_her_step_budget():
 
     brain, seen, _ = _budget_brain(lambda kw: NS(content="Hi.", tool_calls=None))
     brain.respond("hello")
-    assert "step 1 of 3" in seen[0]["messages"][0]["content"]
+    assert "step 1 of 3" not in seen[0]["messages"][0]["content"]  # static system prefix stays cacheable
+    assert "step 1 of 3" in seen[0]["messages"][-1]["content"]
 
 
 def test_out_of_steps_summarises_and_continues_where_it_left_off():
@@ -1848,7 +1852,8 @@ def test_a_rejected_request_is_saved_for_diagnosis(isolated_home):
     assert "invalid argument" in brain.respond("hello")
     saved = json.loads((paths.logs_dir() / "last-bad-request.json").read_text(encoding="utf-8"))
     assert saved["provider"] == "gemini" and saved["error"] == "Request contains an invalid argument."
-    assert saved["messages"][-1] == {"role": "user", "content": "hello"} and "k" not in json.dumps(saved).split('"')
+    assert saved["messages"][-1]["role"] == "user" and saved["messages"][-1]["content"].startswith("hello")
+    assert "k" not in json.dumps(saved).split('"')
 
 
 # ---- the user's active window ----------------------------------------------------------------------------
@@ -1883,7 +1888,8 @@ def test_active_window_goes_into_the_request_and_can_be_turned_off(monkeypatch):
     brain, seen, _ = _budget_brain(lambda kw: NS(content="Done.", tool_calls=None))
     config.ensure_user_files()
     brain.respond("close this")
-    assert 'code, titled "brain.py - friday"' in seen[-1]["messages"][0]["content"]
+    assert 'code, titled "brain.py - friday"' not in seen[-1]["messages"][0]["content"]
+    assert 'code, titled "brain.py - friday"' in seen[-1]["messages"][-1]["content"]
 
     state = settings.get_state()
     assert state["active_window"] is True
@@ -1891,6 +1897,7 @@ def test_active_window_goes_into_the_request_and_can_be_turned_off(monkeypatch):
     assert ok, message
     brain.respond("close this")
     assert "brain.py" not in seen[-1]["messages"][0]["content"]
+    assert "brain.py" not in seen[-1]["messages"][-1]["content"]
 
 
 # ---- mouse and keyboard --------------------------------------------------------------------------------

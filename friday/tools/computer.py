@@ -17,12 +17,14 @@ import re
 import sys
 import time
 
+from friday.core import a11y
 from friday.core import config as config_module
 from friday.core import desktop, vision
+from friday.core import usage as usage_mod
 from friday.core.permissions import audit, authorize
 from friday.core.tools import tool
 
-DEFAULTS = {"enabled": True, "confirm": "risky"}  # confirm: risky | always
+DEFAULTS = {"enabled": True, "confirm": "risky", "prefer_accessibility": True}  # confirm: risky | always
 CONFIRM_MODES = ("risky", "always")
 COARSE = (8, 6)   # columns, rows of the first grid over the whole screen
 FINE = (5, 5)     # of the second grid, over the chosen cell and a margin around it
@@ -183,11 +185,45 @@ def _grid_prompt(target: str, cols: int, rows: int, zoomed: bool) -> str:
             'text>"}. If it is not visible, reply {"cell": null, "label": "<what you see instead>"}.')
 
 
+def parse_direct_point(text: str, width: float, height: float) -> tuple[tuple[float, float] | None, str]:
+    """Optional single-pass localization: parse normalized 0..1000 {'x': ..., 'y': ...} or {'box': [x0,y0,x1,y1]}."""
+    match = re.search(r"\{.*\}", text or "", re.S)
+    if not match:
+        return None, ""
+    try:
+        data = json.loads(match.group(0))
+    except ValueError:
+        return None, ""
+    if not isinstance(data, dict):
+        return None, ""
+    label = str(data.get("label", ""))
+    box = data.get("box")
+    if isinstance(box, list) and len(box) == 4:
+        try:
+            x0, y0, x1, y1 = (float(v) for v in box)
+            if 0 <= x0 <= 1000 and 0 <= y0 <= 1000 and 0 <= x1 <= 1000 and 0 <= y1 <= 1000:
+                return (((x0 + x1) / 2.0) * width / 1000.0, ((y0 + y1) / 2.0) * height / 1000.0), label
+        except (TypeError, ValueError):
+            pass
+    if "x" in data and "y" in data and data["x"] is not None and data["y"] is not None:
+        try:
+            x, y = float(data["x"]), float(data["y"])
+            if 0 <= x <= 1000 and 0 <= y <= 1000:
+                return (x * width / 1000.0, y * height / 1000.0), label
+        except (TypeError, ValueError):
+            pass
+    return None, label
+
+
 def locate(target: str, shot, ask) -> tuple[tuple[float, float] | None, str]:
     """Where `target` is in the screenshot `shot`, in its pixels, using `ask(jpeg, prompt) -> text`.
-    Returns ((x, y), label) or (None, why)."""
+    Supports single-pass normalized (x,y / box) answers to save a vision call, and falls back to the
+    two-stage coarse-to-fine numbered grid for models returning {'cell': N}."""
     cols, rows = COARSE
     answer = ask(_jpeg(draw_grid(shot, cols, rows)), _grid_prompt(target, cols, rows, False))
+    direct_pt, direct_label = parse_direct_point(answer, shot.width, shot.height)
+    if direct_pt is not None:
+        return direct_pt, direct_label
     cell, label = parse_cell(answer, cols * rows)
     if cell is None:
         return None, label or "I couldn't find it on the screen."
@@ -226,27 +262,88 @@ def to_mouse(point: tuple[float, float], image_width: int, monitor: dict) -> tup
 
 
 # ---- the tools ------------------------------------------------------------------------------------------
+CLICK_MAX_TOKENS = 160
+MAX_BATCH_STEPS = 10
+MAX_BATCH_WAIT_S = 5.0
+BATCH_SETTLE_S = 0.15
+
+
+def _diff_note(before_thumb, after_shot) -> str:
+    after_thumb = vision.thumbnail(after_shot)
+    ratio, bbox = vision.frame_diff(before_thumb, after_thumb)
+    vision.screen_cache.update_thumb(after_thumb)
+    if ratio < vision.DEFAULT_UNCHANGED_RATIO or bbox is None:
+        return "Screen unchanged."
+    return f"Screen changed (~{ratio * 100:.1f}% [{bbox[0]:.2f},{bbox[1]:.2f}-{bbox[2]:.2f},{bbox[3]:.2f}])."
+
+
+def _try_a11y_click(target: str, kind: str, double: bool, right: bool) -> str | None:
+    """Fast path: resolve and click via OS accessibility tree / DOM (0 vision tokens).
+
+    Returns a result string if handled (clicked or declined), or None to fall back to vision.
+    """
+    if not settings().get("prefer_accessibility", True):
+        return None
+    elem, reason = a11y.find_element(target, window=desktop.tracker.current())
+    if elem is None:
+        return None
+    seen = f"{elem.name} ({elem.role})" if elem.role else elem.name
+    if not _ask_first(f"{kind} {seen}", bool(RISKY_WORDS.search(f"{target} {elem.name}"))):
+        return "The user declined."
+
+    before_thumb = None
+    try:
+        before_shot, _ = _screenshot()
+        before_thumb = vision.thumbnail(before_shot)
+    except Exception:
+        pass
+
+    from pynput.mouse import Button, Controller
+
+    mouse = Controller()
+    mouse.position = elem.center
+    time.sleep(0.05)
+    mouse.click(Button.right if right else Button.left, 2 if double else 1)
+    usage_mod.tracker.record_a11y_hit()
+    audit("computer", f"{kind} {target} [{elem.source}]", f"at {mouse.position}, saw: {seen}")
+
+    diff = ""
+    if before_thumb is not None:
+        try:
+            time.sleep(BATCH_SETTLE_S)
+            after_shot, _ = _screenshot()
+            diff = " " + _diff_note(before_thumb, after_shot)
+        except Exception:
+            pass
+    return (f"Clicked {seen} [a11y].{diff}" if kind == "click" else f"Did a {kind} on {seen} [a11y].{diff}")
+
+
 @tool
 def click(target: str, double: bool = False, right: bool = False) -> str:
-    """Click something on the screen, described in words, e.g. 'the Send button', 'the search box at the top', 'the second result'. Uses the vision model to find it. double=True double-clicks, right=True right-clicks. Check the result with look_at_screen if it matters."""
+    """Click an on-screen target described in words (e.g. 'the Send button'). Uses accessibility/DOM first (0 vision tokens), then falls back to vision."""
     from friday.core.config import load_llm_config
     from friday.tools.screen_tools import may_send_screen
 
     problem = _unavailable()
     if problem:
         return problem
+    kind = "double-click" if double else "right-click" if right else "click"
+    desktop.refocus_user_window()
+    fast = _try_a11y_click(target, kind, double, right)
+    if fast is not None:
+        return fast
+
     config = load_llm_config()
     if not config.vision_model:
-        return "Error: clicking by description needs a vision model, and none is set for this provider in Settings."
+        return "Error: couldn't find that via accessibility, and no vision model is set for this provider in Settings."
     if not may_send_screen(config):
         return "The user declined."
-    desktop.refocus_user_window()
     shot, monitor = _screenshot()
-    point, label = locate(target, shot, lambda jpeg, prompt: vision.ask_image(jpeg, prompt, config, max_tokens=2000))
+    before_thumb = vision.thumbnail(shot)
+    point, label = locate(target, shot, lambda jpeg, prompt: vision.ask_image(jpeg, prompt, config, max_tokens=CLICK_MAX_TOKENS))
     if point is None:
         return f"I couldn't find {target} on the screen. {label}".strip()
     seen = label or target
-    kind = "double-click" if double else "right-click" if right else "click"
     if not _ask_first(f"{kind} {seen}", bool(RISKY_WORDS.search(f"{target} {label}"))):
         return "The user declined."
     from pynput.mouse import Button, Controller
@@ -256,7 +353,10 @@ def click(target: str, double: bool = False, right: bool = False) -> str:
     time.sleep(0.05)
     mouse.click(Button.right if right else Button.left, 2 if double else 1)
     audit("computer", f"{kind} {target}", f"at {mouse.position}, saw: {label}")
-    return f"Clicked {seen}." if kind == "click" else f"Did a {kind} on {seen}."
+    time.sleep(BATCH_SETTLE_S)
+    after_shot, _ = _screenshot()
+    diff = _diff_note(before_thumb, after_shot)
+    return (f"Clicked {seen}. {diff}" if kind == "click" else f"Did a {kind} on {seen}. {diff}")
 
 
 @tool
@@ -326,3 +426,68 @@ def scroll(direction: str = "down", amount: int = 5) -> str:
     desktop.refocus_user_window()
     Controller().scroll(steps[0] * amount, steps[1] * amount)
     return f"Scrolled {direction}."
+
+
+def _is_batch_failure(result: str) -> bool:
+    return result.startswith((
+        "Error", "I couldn't", "The user declined", "I can't", "There's no display",
+        "Mouse and keyboard", "I don't know", "Say which keys", "Nothing to type",
+        "That's too long", "Type one line", "direction must be",
+    ))
+
+
+@tool
+def desktop_actions(steps: str) -> str:
+    """Run a batch of UI actions in one step (max 10) and report whether the screen changed. JSON list of objects with 'action': click(target,double,right), type(text), press(keys), scroll(direction,amount), wait(seconds). Stops immediately if any step fails or is declined."""
+    problem = _unavailable()
+    if problem:
+        return problem
+    try:
+        items = json.loads(steps or "[]")
+    except ValueError:
+        return "Error: steps must be a valid JSON list."
+    if not isinstance(items, list) or not items:
+        return "Error: steps must be a non-empty JSON list."
+    if len(items) > MAX_BATCH_STEPS:
+        return f"Error: at most {MAX_BATCH_STEPS} steps per batch."
+
+    before_thumb = None
+    try:
+        before_shot, _ = _screenshot()
+        before_thumb = vision.thumbnail(before_shot)
+    except Exception:
+        pass
+
+    results: list[str] = []
+    for i, item in enumerate(items, 1):
+        if not isinstance(item, dict):
+            results.append(f"{i}. Error: step must be an object.")
+            break
+        action = str(item.get("action", "")).strip().lower()
+        if action == "click":
+            res = click(str(item.get("target", "")), bool(item.get("double", False)), bool(item.get("right", False)))
+        elif action == "type":
+            res = type_text(str(item.get("text", "")))
+        elif action == "press":
+            res = press_keys(str(item.get("keys", "")))
+        elif action == "scroll":
+            res = scroll(str(item.get("direction", "down")), int(item.get("amount", 5)))
+        elif action == "wait":
+            secs = max(0.05, min(MAX_BATCH_WAIT_S, float(item.get("seconds", 0.3))))
+            time.sleep(secs)
+            res = f"Waited {secs:g}s."
+        else:
+            res = f"Error: unknown action '{action}'."
+        results.append(f"{i}. {res}")
+        if _is_batch_failure(res):
+            break
+
+    diff_line = ""
+    if before_thumb is not None:
+        try:
+            time.sleep(BATCH_SETTLE_S)
+            after_shot, _ = _screenshot()
+            diff_line = " " + _diff_note(before_thumb, after_shot)
+        except Exception:
+            pass
+    return " | ".join(results) + diff_line

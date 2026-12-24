@@ -20,7 +20,7 @@ FAILURE_PREFIXES = ("Error", "Refused", "The user declined", "Could not", "Inval
 
 # Tools that never become part of a skill (they manage skills/memory or would recurse).
 META_TOOLS = {"run_skill", "save_skill", "list_skills", "delete_skill", "remember", "recall", "forget",
-              "list_tools", "create_tool", "remove_tool"}
+              "list_tools", "load_tools", "create_tool", "remove_tool"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS skills (

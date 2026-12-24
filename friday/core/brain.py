@@ -1,21 +1,27 @@
 """The agent loop: user text -> LLM -> (tool calls -> results)* -> final answer."""
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
 from typing import Any, Callable
 
-from friday.core import events
-from friday.core import errors, feedback, streaming
+from friday.core import errors, events, feedback, model_router, streaming, tool_router
+from friday.core import usage as usage_mod
 from friday.core.config import LLMConfig
 from friday.core.memory import Memory, get_memory
-from friday.core.prompt import DEFAULT_SYSTEM_PROMPT, environment
+from friday.core.prompt import DEFAULT_SYSTEM_PROMPT, current_time_note, static_environment
 from friday.core.skills import META_TOOLS, SkillStore, get_skills, is_failure
 from friday.core.tools import ToolRegistry
 
 MAX_HISTORY = 24  # messages kept besides the system prompt
 MAX_TASK_MESSAGES = 160  # a task that's being continued keeps its earlier steps, up to this many messages
+MAX_TOOL_RESULT_CHARS = 4000
+KEEP_FULL_TOOL_RESULTS = 2   # most recent tool outputs kept verbatim
+COMPACT_THRESHOLD = 350      # short results/confirmations are left untouched
+COMPACT_PREVIEW = 220        # prefix kept when compacting an older large tool result
+TASK_TOOL_CHAR_BUDGET = 12000  # compact oldest tool results in-task if total exceeds this
 LOW_BUDGET = 2           # with this many steps left, Friday is told to wrap up
 LLM_TIMEOUT_S = 45     # per attempt
 LLM_RETRIES = 0        # retries are handled in _ask_model, so rate limits can be waited out properly
@@ -46,11 +52,18 @@ class Brain:
         self.skills = skills if skills is not None else get_skills()
         self._turn_calls: list[dict] = []
         self._turn_tools: list[str] = []
+        self._turn_seen: dict[tuple[str, str], str] = {}  # (tool, norm_args) -> sha1(result) for repeat guard
+        self._active_tools: list[str] = []  # sorted sticky subset of tool names for the current task
         self._context = ""
+        self._routing_hint = ""
         self.history: list[dict] = []
         self._lock = threading.Lock()  # one request at a time
         self._cancel = threading.Event()
         self._stream_ok = True    # turned off for the session if the provider refuses streamed replies
+        self._stream_usage_ok = True  # turned off if the provider rejects stream_options.include_usage
+        self._fast_model_ok = True    # turned off for the session if the provider rejects fast_model
+        self._turn_tier = ""          # "" (single model) | "fast" | "strong"
+        self._matched_skills = False
         self._on_sentence: Callable[[str], None] | None = None
         self._spoken_now = False  # whether the current model message has been spoken while it streamed
         self.final_spoken = False  # whether the last reply was already spoken while it streamed
@@ -71,6 +84,7 @@ class Brain:
             from openai import OpenAI
 
             self.config = config
+            self._fast_model_ok = True
             self.client = OpenAI(base_url=config.base_url, api_key=config.api_key, timeout=LLM_TIMEOUT_S,
                                  max_retries=LLM_RETRIES)
 
@@ -92,18 +106,50 @@ class Brain:
                         events.bus.publish("state", events.IDLE)
                         return "Glad that worked."
                 events.bus.publish("state", events.THINKING)
+                usage_mod.tracker.start_turn()
                 message = {"role": "user", "content": text}
                 self.history.append(message)
-                if not self.resumable:  # a new task; after running out of steps, the old one may be continued
+                continuing = self.resumable
+                if not continuing:  # a new task; after running out of steps, the old one may be continued
                     self._task_start = message
+                    self._active_tools = []
                 self.resumable = False
                 self._turn_tools = []
                 self._turn_calls = []
+                self._turn_seen = {}
+                self._routing_hint = ""
+                self._matched_skills = False
                 self._context = self._build_context(text)
+                if model_router.is_active(self.config.fast_model, self.config.model,
+                                          self.config.model_routing and self._fast_model_ok):
+                    self._turn_tier, _ = model_router.classify_tier(
+                        text, continuing=continuing, skills_matched=self._matched_skills,
+                    )
+                else:
+                    self._turn_tier = ""
+                sticky = set(self._active_tools) if continuing else set()
+                # Also keep tools used earlier in the resumed task available.
+                if continuing:
+                    for m in self.history:
+                        for tc in m.get("tool_calls", ()):
+                            fn_name = tc.get("function", {}).get("name")
+                            if fn_name:
+                                sticky.add(fn_name)
+                self._active_tools = tool_router.select_tools(
+                    self.registry,
+                    f"{text} {self._routing_hint}".strip(),
+                    top_k=self.config.tool_top_k,
+                    sticky=sticky,
+                    enabled=self.config.tool_routing,
+                )
                 reply = self._loop()
                 self.memory.log_episode(text, reply, self._turn_tools)
                 if self._turn_calls:  # remember it so the user can say "save that as a skill"
                     self.skills.last_calls = list(self._turn_calls)
+                snap = usage_mod.tracker.turn_snapshot()
+                if snap["calls"]:
+                    errors.log_info(f"usage: {usage_mod.tracker.format_line(snap)}")
+                    events.bus.publish("usage", snap)
                 return reply
             except Exception as exc:
                 del self.history[start:]  # drop a half-finished turn so later requests stay valid
@@ -140,22 +186,76 @@ class Brain:
                 for s in skills
             ]
             parts.append("Saved skills that may fit this request. Prefer run_skill over redoing the steps:\n" + "\n".join(lines))
+            self._routing_hint = (self._routing_hint + " run_skill list_skills").strip()
+            self._matched_skills = True
         return "\n\n".join(parts)
+
+    def _active_schemas(self) -> list[dict]:
+        """Tool schemas for the current task (sorted deterministically for prompt caching)."""
+        if not self.registry.names():
+            return []
+        if not self.config.tool_routing:
+            return self.registry.schemas()
+        names = self._active_tools or tool_router.select_tools(
+            self.registry, "", top_k=self.config.tool_top_k, enabled=True
+        )
+        return self.registry.schemas_for(names)
+
+    def _build_messages(self, step: int, budget: int) -> list[dict]:
+        """Build API messages with a 100% static system prefix and volatile context appended at the tail.
+
+        Appending dynamic context (timestamp, active window, memory, step budget) to a copy of the latest
+        user/tool message keeps `messages[0]` and all earlier turns byte-identical for prompt caching.
+        """
+        messages: list[dict] = [{"role": "system", "content": self._system_prompt()}, *self.history]
+        if not self.history:
+            return messages
+        note = budget_note(step, budget)
+        if step == 1 and messages[-1]["role"] == "user":
+            tail_parts = [current_time_note()]
+            if self._context:
+                tail_parts.append(self._context)
+            tail_parts.append(note)
+            tail = "\n\n".join(tail_parts)
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n[Context]\n{tail}"}
+        elif messages[-1]["role"] == "tool":
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n[{note}]"}
+        else:
+            messages.append({"role": "user", "content": f"[{note}]"})
+        return messages
+
+    def _current_model(self) -> str:
+        if self._turn_tier == "fast" and self._fast_model_ok and self.config.fast_model:
+            return self.config.fast_model
+        return self.config.model
+
+    def _escalate(self, reason: str) -> None:
+        if self._turn_tier == "fast":
+            self._turn_tier = "strong"
+            usage_mod.tracker.record_escalation()
+            errors.log_info(f"model router: escalating {self.config.fast_model} -> {self.config.model} ({reason})")
 
     def _loop(self) -> str:
         budget = max(1, self.config.max_tool_rounds)
+        token_cap = max(0, int(getattr(self.config, "max_turn_tokens", 0) or 0))
         for step in range(1, budget + 1):
             if self._cancel.is_set():
                 return "Stopped."
-            system = self._system_prompt() + (f"\n\n{self._context}" if self._context else "")
+            if token_cap and step > 1 and usage_mod.tracker.turn_snapshot()["total_tokens"] >= token_cap:
+                return self._out_of_steps(budget, reason="token_budget")
+            esc, esc_reason = model_router.should_escalate(self._turn_tier, step)
+            if esc:
+                self._escalate(esc_reason)
+            self._compact_tool_results(only_if_over_budget=True)
+            schemas = self._active_schemas()
             kwargs: dict[str, Any] = {
-                "model": self.config.model,
-                "messages": [{"role": "system", "content": f"{system}\n\n{budget_note(step, budget)}"}, *self.history],
+                "model": self._current_model(),
+                "messages": self._build_messages(step, budget),
             }
-            if self.registry.names():
-                kwargs["tools"] = self.registry.schemas()
+            if schemas:
+                kwargs["tools"] = schemas
             try:
-                msg = self._ask_model(kwargs)
+                msg = self._ask_model(kwargs, tools_sent=len(schemas))
             except Cancelled:  # stopped while the model was thinking: its answer is dropped when it arrives
                 return "Stopped."
 
@@ -180,32 +280,69 @@ class Brain:
                 if self._cancel.is_set():
                     self.history.append({"role": "tool", "tool_call_id": tc.id, "content": "Cancelled by user."})
                     continue
-                self._turn_tools.append(tc.function.name)
-                events.bus.publish("tool", {"name": tc.function.name, "arguments": tc.function.arguments})
-                result = self.registry.call(tc.function.name, tc.function.arguments)
-                events.bus.publish("tool_result", {"name": tc.function.name, "result": result})
-                self._record_call(tc.function.name, tc.function.arguments, result)
-                self.history.append({"role": "tool", "tool_call_id": tc.id, "content": result[:4000]})
+                name = tc.function.name
+                self._turn_tools.append(name)
+                events.bus.publish("tool", {"name": name, "arguments": tc.function.arguments})
+                result = self.registry.call(name, tc.function.arguments)
+                if name == "load_tools":
+                    self._activate_loaded_tools(tc.function.arguments)
+                events.bus.publish("tool_result", {"name": name, "result": result})
+                self._record_call(name, tc.function.arguments, result)
+                clipped = result[:MAX_TOOL_RESULT_CHARS]
+                # Repeat-call guard: nudge the model if it runs the exact same call and gets the same result.
+                sig = (name, _norm_args(tc.function.arguments))
+                digest = hashlib.sha1(clipped.encode("utf-8", "replace")).hexdigest()
+                repeated = self._turn_seen.get(sig) == digest
+                if repeated:
+                    clipped += "\n[Note: repeated identical call returned the same result; try a different approach or answer.]"
+                else:
+                    self._turn_seen[sig] = digest
+                self.history.append({"role": "tool", "tool_call_id": tc.id, "content": clipped})
+                esc, esc_reason = model_router.should_escalate(
+                    self._turn_tier, step, tool_failed=is_failure(result), repeated_call=repeated,
+                )
+                if esc:
+                    self._escalate(esc_reason)
         return self._out_of_steps(budget)
 
-    def _out_of_steps(self, budget: int) -> str:
-        """All steps used and the task isn't finished: say what's done and what's left, and offer to continue.
-        The work so far stays in the history, so "continue" carries on from here with a fresh budget."""
+    def _activate_loaded_tools(self, raw_args: str) -> None:
+        """Add tools matched by load_tools to the sticky active set for the rest of this task."""
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) and raw_args else {}
+        except ValueError:
+            args = {}
+        query = str(args.get("query", "")) if isinstance(args, dict) else ""
+        hits = tool_router.search_tools(self.registry, query, limit=10)
+        if hits:
+            self._active_tools = sorted(set(self._active_tools) | {name for name, _ in hits})
+
+    def _out_of_steps(self, budget: int, reason: str = "steps") -> str:
+        """All steps (or turn token budget) used and the task isn't finished: summarise and offer to continue."""
         done = [c["tool"] for c in self._turn_calls]
-        ask = (f"You have used all {budget} steps for this request. Do not call any tools. If the tool results "
-               "above already complete the request, just give the answer. Otherwise, in two or three short "
-               "sentences, say what you have done and what is still left, and end by asking if you should continue.")
+        if reason == "token_budget":
+            cap = int(getattr(self.config, "max_turn_tokens", 0) or 0)
+            ask = (f"You have reached the token budget ({cap} tokens) for this request. Do not call any tools. "
+                   "If the tool results above already complete the request, just give the answer. Otherwise, in "
+                   "two or three short sentences, say what you have done and what is still left, and end by asking "
+                   "if you should continue.")
+            fallback_lead = f"I reached the token budget ({cap} tokens) before finishing that."
+        else:
+            ask = (f"You have used all {budget} steps for this request. Do not call any tools. If the tool results "
+                   "above already complete the request, just give the answer. Otherwise, in two or three short "
+                   "sentences, say what you have done and what is still left, and end by asking if you should continue.")
+            fallback_lead = "I ran out of steps before finishing that."
+        schemas = self._active_schemas()
         kwargs: dict[str, Any] = {
             "model": self.config.model,
             "messages": [{"role": "system", "content": self._system_prompt()}, *self.history,
                          {"role": "user", "content": ask}],
         }
-        if self.registry.names():  # some providers refuse a history with tool calls unless tools are declared
-            kwargs["tools"] = self.registry.schemas()
+        if schemas:  # some providers refuse a history with tool calls unless tools are declared
+            kwargs["tools"] = schemas
             kwargs["tool_choice"] = "none"
         summary = ""
         try:
-            msg = self._ask_model(kwargs)
+            msg = self._ask_model(kwargs, tools_sent=len(schemas))
             if not msg.tool_calls:
                 summary = (msg.content or "").strip()
                 self.final_spoken = self._spoken_now
@@ -216,7 +353,7 @@ class Brain:
         if not summary:
             self.final_spoken = False
             steps = f" I got through {len(done)} steps ({', '.join(dict.fromkeys(done))})." if done else ""
-            summary = f"I ran out of steps before finishing that.{steps} Shall I continue?"
+            summary = f"{fallback_lead}{steps} Shall I continue?"
         self.resumable = summary.rstrip().endswith("?")  # an answer, not an offer to go on: nothing to resume
         self.history.append({"role": "assistant", "content": summary})
         return summary
@@ -224,24 +361,39 @@ class Brain:
     def _system_prompt(self) -> str:
         prompt = self.config.system_prompt or DEFAULT_SYSTEM_PROMPT
         address = self.config.address_as.strip() or "the user"
-        parts = [prompt.replace("{address_as}", address), self.config.personality, environment()]
+        parts = [prompt.replace("{address_as}", address), self.config.personality, static_environment()]
         return "\n\n".join(p for p in parts if p)
 
-    def _ask_model(self, kwargs: dict):
+    def _ask_model(self, kwargs: dict, tools_sent: int = 0):
         """Call the model. Rate limits are waited out (as long as the provider asks, or growing waits that cover
         a per-minute limit) and later requests are spaced out so a multi-step task stops tripping the limit.
         One dropped connection is retried. Stop cancels at once, including while waiting."""
         import openai
 
         attempt = 0
+        total_tools = len(self.registry.names())
         while True:
             attempt += 1
             self._pace()
             self._last_request = time.monotonic()
+            t0 = self._last_request
             try:
-                msg = self._ask_model_once(kwargs)
+                msg, token_usage = self._ask_model_once(kwargs)
+                usage_mod.tracker.record_llm(
+                    token_usage, (time.monotonic() - t0) * 1000.0,
+                    tools_sent=tools_sent, tools_available=total_tools,
+                    tier=self._turn_tier if kwargs.get("model") != self.config.model else ("strong" if self._turn_tier else ""),
+                )
                 self._gap = self._gap * 0.7 if self._gap > 0.5 else 0.0  # ease off again after successes
                 return msg
+            except openai.NotFoundError:
+                if self._turn_tier == "fast" and kwargs.get("model") == self.config.fast_model:
+                    errors.log_info(f"fast_model '{self.config.fast_model}' unavailable; disabling for session")
+                    self._fast_model_ok = False
+                    self._escalate("fast_model_unavailable")
+                    kwargs = {**kwargs, "model": self.config.model}
+                    continue
+                raise
             except openai.RateLimitError as exc:
                 headers = _rate_headers(exc)
                 errors.log_info(f"rate limited by {self.config.provider}/{self.config.model} "
@@ -262,6 +414,14 @@ class Brain:
                     raise
                 wait = 1.0
             except openai.BadRequestError as exc:
+                err_low = errors.provider_message(exc).lower()
+                if (self._turn_tier == "fast" and kwargs.get("model") == self.config.fast_model
+                        and "model" in err_low):
+                    errors.log_info(f"fast_model '{self.config.fast_model}' rejected; disabling for session")
+                    self._fast_model_ok = False
+                    self._escalate("fast_model_rejected")
+                    kwargs = {**kwargs, "model": self.config.model}
+                    continue
                 self._save_bad_request(kwargs, exc)
                 raise
             self._countdown(wait, f"{self.config.provider} is busy (rate limit). Retrying in {{left}}s...")
@@ -307,7 +467,14 @@ class Brain:
 
         def call() -> None:
             try:
-                box["msg"] = self._streamed(kwargs) if stream else self.client.chat.completions.create(**kwargs).choices[0].message
+                if stream:
+                    msg = self._streamed(kwargs)
+                    box["msg"] = msg
+                    box["usage"] = getattr(msg, "usage", None) or {}
+                else:
+                    resp = self.client.chat.completions.create(**kwargs)
+                    box["msg"] = resp.choices[0].message
+                    box["usage"] = usage_mod.extract_usage(resp)
             except BaseException as exc:  # re-raised on the caller's thread
                 box["error"] = exc
             finally:
@@ -319,22 +486,38 @@ class Brain:
                 raise Cancelled()
         if "error" in box:
             raise box["error"]
-        return box["msg"]
+        return box["msg"], box.get("usage", {})
 
     def _streamed(self, kwargs: dict):
         """Ask for a streamed reply and hand each finished sentence to the listener as it arrives."""
         import openai
 
+        extra: dict[str, Any] = {"stream": True}
+        if self._stream_usage_ok:
+            extra["stream_options"] = {"include_usage": True}
         try:
-            response = self.client.chat.completions.create(**kwargs, stream=True)
+            response = self.client.chat.completions.create(**kwargs, **extra)
         except openai.BadRequestError as exc:
-            if "stream" not in errors.provider_message(exc).lower():
+            err_text = errors.provider_message(exc).lower()
+            if "stream_options" in err_text or "include_usage" in err_text:
+                self._stream_usage_ok = False
+                response = self.client.chat.completions.create(**kwargs, stream=True)
+            elif "stream" in err_text:
+                self._stream_ok = False  # this provider or model won't stream: ask normally from now on
+                errors.log_info(f"{self.config.provider}/{self.config.model} refused streaming; using normal replies")
+                resp = self.client.chat.completions.create(**kwargs)
+                msg = resp.choices[0].message
+                msg.usage = usage_mod.extract_usage(resp)
+                return msg
+            else:
                 raise
-            self._stream_ok = False  # this provider or model won't stream: ask normally from now on
-            errors.log_info(f"{self.config.provider}/{self.config.model} refused streaming; using normal replies")
-            return self.client.chat.completions.create(**kwargs).choices[0].message
         if hasattr(response, "choices"):  # a client that ignored stream=True and answered in one piece
-            return response.choices[0].message
+            msg = response.choices[0].message
+            try:
+                msg.usage = usage_mod.extract_usage(response)
+            except AttributeError:
+                pass
+            return msg
         splitter = streaming.SentenceSplitter()
 
         def on_text(piece: str) -> None:
@@ -367,7 +550,27 @@ class Brain:
         if isinstance(args, dict):
             self._turn_calls.append({"tool": name, "args": args})
 
+    def _compact_tool_results(self, only_if_over_budget: bool = False) -> None:
+        """Compact older large tool outputs so multi-turn/long-task context stays lean without dropping errors."""
+        tool_indices = [i for i, m in enumerate(self.history) if m.get("role") == "tool"]
+        if len(tool_indices) <= KEEP_FULL_TOOL_RESULTS:
+            return
+        if only_if_over_budget:
+            total = sum(len(str(self.history[i].get("content", ""))) for i in tool_indices)
+            if total <= TASK_TOOL_CHAR_BUDGET:
+                return
+        for idx in tool_indices[:-KEEP_FULL_TOOL_RESULTS]:
+            content = str(self.history[idx].get("content", ""))
+            if len(content) <= COMPACT_THRESHOLD or content.startswith("[earlier result compacted:") or is_failure(content):
+                continue
+            preview = " ".join(content[:COMPACT_PREVIEW].split())
+            self.history[idx] = {
+                **self.history[idx],
+                "content": f"[earlier result compacted: {len(content)} chars] {preview}...",
+            }
+
     def _trim(self) -> None:
+        self._compact_tool_results(only_if_over_budget=False)
         if len(self.history) <= MAX_HISTORY:
             return
         cut = len(self.history) - MAX_HISTORY
@@ -419,6 +622,13 @@ def _hinted_wait(headers: dict[str, str]) -> float | None:
         if seconds > 0:
             return max(1.0, min(seconds, RATE_LIMIT_MAX_WAIT_S))
     return None
+
+
+def _norm_args(raw: str) -> str:
+    try:
+        return json.dumps(json.loads(raw) if raw else {}, sort_keys=True)
+    except (ValueError, TypeError):
+        return (raw or "").strip()
 
 
 def _extra(obj, name: str):

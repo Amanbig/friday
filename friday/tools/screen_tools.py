@@ -1,6 +1,7 @@
 """Tools for seeing the screen."""
 from __future__ import annotations
 
+from friday.core import usage as usage_mod
 from friday.core import vision
 from friday.core.config import load_llm_config
 from friday.core.permissions import authorize
@@ -27,11 +28,30 @@ def take_screenshot() -> str:
 
 
 @tool
-def look_at_screen(question: str = "Describe what is on the screen.") -> str:
-    """Look at the user's screen and answer a question about it, e.g. 'what error is showing?' or 'which window is open?'."""
+def look_at_screen(
+    question: str = "Describe what is on the screen.",
+    region: str = "full",
+    force: bool = False,
+) -> str:
+    """Look at the screen and answer a question. Skips the vision call if pixels haven't changed since the same recent question (pass force=True to re-read). Use region='changed' to crop to the area that changed since the last capture."""
     config = load_llm_config()
     if not config.vision_model:
         return "Error: no vision model is configured, so I can't read the screen."
     if not may_send_screen(config):
         return "The user declined."
-    return vision.ask_about_image(vision.screen_as_jpeg(), question, config)
+    img = vision.grab_screen()
+    thumb = vision.thumbnail(img)
+    if not force:
+        cached = vision.screen_cache.cached_answer(question, thumb)
+        if cached is not None:
+            usage_mod.tracker.record_vision(skipped=True)
+            return f"Screen unchanged since last look: {cached}"
+    ratio, bbox = vision.screen_cache.update_thumb(thumb)
+    target_img = img
+    note = ""
+    if region == "changed" and bbox is not None and 0.0 < ratio < 0.65:
+        target_img = vision.crop_to_bbox(img, bbox, pad=0.08)
+        note = f"[changed region: {ratio * 100:.1f}% of screen] "
+    answer = vision.ask_about_image(vision.encode_jpeg(target_img), question, config)
+    vision.screen_cache.store_answer(question, thumb, answer)
+    return note + answer

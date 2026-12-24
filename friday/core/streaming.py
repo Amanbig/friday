@@ -14,6 +14,8 @@ import threading
 from types import SimpleNamespace as NS
 from typing import Any, Callable, Iterable
 
+from friday.core import usage as usage_mod
+
 _SENTENCE_END = re.compile(r"(?<=[.!?…])[\"')\]]*\s+")
 MIN_SENTENCE = 12  # very short pieces ("Sure.") are joined to the next sentence so speech doesn't sound choppy
 
@@ -69,10 +71,14 @@ def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.
     details: list = []
     calls: list[dict] = []
     open_at: dict[int, int] = {}  # stream index -> the call (in `calls`) still being received at that index
+    token_usage: dict[str, int] = {}
     try:
         for chunk in stream:
             if cancel.is_set():
                 break
+            found_usage = usage_mod.extract_usage(chunk)
+            if found_usage:
+                token_usage = found_usage
             choices = getattr(chunk, "choices", None) or []
             if not choices:
                 continue  # e.g. a usage-only chunk
@@ -125,4 +131,4 @@ def collect(stream: Iterable, on_text: Callable[[str], None], cancel: threading.
         extras["reasoning_content"] = "".join(reasoning)
     if details:
         extras["reasoning_details"] = details
-    return NS(content="".join(content) or None, tool_calls=tool_calls, model_extra=extras)
+    return NS(content="".join(content) or None, tool_calls=tool_calls, model_extra=extras, usage=token_usage)

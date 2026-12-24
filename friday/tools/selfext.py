@@ -253,3 +253,15 @@ def remove_tool(name: str) -> str:
 def list_tools() -> str:
     """List every tool Friday has, marking the ones it created itself."""
     return ", ".join(f"{n}{' (generated)' if n in _generated_names else ''}" for n in registry.names())
+
+
+@tool
+def load_tools(query: str) -> str:
+    """Find and activate additional tools by keyword (e.g. 'timer', 'weather', 'file', 'clipboard', 'memory', 'skill', 'mcp_github'). Activated tools become callable on the next step."""
+    from friday.core import tool_router
+
+    hits = tool_router.search_tools(registry, query, limit=10)
+    if not hits:
+        return f"No tools matched '{query}'. Available: {', '.join(registry.names())}"
+    lines = [f"- {name}: {desc}" for name, desc in hits]
+    return "Activated tools:\n" + "\n".join(lines)

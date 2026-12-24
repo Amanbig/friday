@@ -31,8 +31,17 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return sorted(self._tools)
 
+    def schema_for(self, name: str) -> dict | None:
+        fn = self._tools.get(name)
+        if fn is None:
+            return None
+        return self._schemas.get(name) or self._schema(fn)
+
     def schemas(self) -> list[dict]:
-        return [self._schemas.get(n) or self._schema(fn) for n, fn in self._tools.items()]
+        return [self._schemas.get(n) or self._schema(self._tools[n]) for n in sorted(self._tools)]
+
+    def schemas_for(self, names: list[str] | set[str]) -> list[dict]:
+        return [s for n in sorted(names) if (s := self.schema_for(n)) is not None]
 
     def call(self, name: str, arguments: str | dict) -> str:
         """Run a tool and always return a string (errors included) for the model."""

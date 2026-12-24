@@ -116,15 +116,25 @@ def tool_name(server: str, tool: str, taken: set[str]) -> str:
     return name
 
 
-_DROP_KEYS = {"$schema", "$id", "additionalProperties"}  # some providers (Gemini) reject these
+_DROP_KEYS = {"$schema", "$id", "additionalProperties", "examples", "$comment"}  # invalid or token-bloating metadata
+MAX_SCHEMA_DESC_CHARS = 220
 
 
 def clean_schema(schema: Any) -> dict:
-    def clean(node: Any) -> Any:
+    def clean(node: Any, in_properties: bool = False) -> Any:
         if isinstance(node, dict):
-            return {k: clean(v) for k, v in node.items() if k not in _DROP_KEYS}
+            out = {}
+            for k, v in node.items():
+                # Never drop parameter names inside a "properties" mapping (e.g. a real param named "title").
+                if not in_properties and (k in _DROP_KEYS or k == "title"):
+                    continue
+                if not in_properties and k == "description" and isinstance(v, str) and len(v) > MAX_SCHEMA_DESC_CHARS:
+                    out[k] = v[: MAX_SCHEMA_DESC_CHARS - 3].rstrip() + "..."
+                else:
+                    out[k] = clean(v, in_properties=(k == "properties" and not in_properties))
+            return out
         if isinstance(node, list):
-            return [clean(v) for v in node]
+            return [clean(v, in_properties=False) for v in node]
         return node
 
     out = clean(schema) if isinstance(schema, dict) else {}

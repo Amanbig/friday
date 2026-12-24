@@ -26,6 +26,11 @@ class LLMConfig:
     address_as: str = "sir"
     personality: str = ""  # the personality part of the system prompt (personality.section)
     stream: bool = True    # speak replies while they are still being written
+    tool_routing: bool = True  # send core + relevant tools instead of every tool schema each call
+    tool_top_k: int = 8        # max extra routed tools beyond the core set
+    model_routing: bool = True # route simple turns to fast_model when configured
+    fast_model: str = ""       # optional cheaper/faster model for simple single-intent turns
+    max_turn_tokens: int = 0   # optional per-turn total token cap (0 = unlimited)
 
 
 def ensure_user_files() -> None:
@@ -134,11 +139,17 @@ def load_llm_config(path: Path | None = None) -> LLMConfig:
         address_as=str(voice_settings(data)["address_as"]),
         personality=personality.section(personality_settings(data), str(voice_settings(data)["address_as"])),
         vision_model=os.environ.get("FRIDAY_VISION_MODEL", p.get("vision_model", "")),
+        tool_routing=bool(llm.get("tool_routing", True)),
+        tool_top_k=max(0, int(llm.get("tool_top_k", 8))),
+        model_routing=bool(llm.get("model_routing", True)),
+        fast_model=os.environ.get("FRIDAY_FAST_MODEL", str(p.get("fast_model") or llm.get("fast_model") or "")).strip(),
+        max_turn_tokens=max(0, int(llm.get("max_turn_tokens", 0))),
     )
 
 
 STOP_HOTKEY = "<ctrl>+<shift>+<f12>"
 TEXT_BAR_MODES = ("always", "hotkey", "hidden")
+HUD_STYLES = ("reactor", "orb", "compact", "minimal")
 VOICE_DEFAULTS = {
     "stt_model": "base.en",      # speech recognition (faster-whisper model name)
     "stt_language": "en",        # "en" or "auto"
@@ -153,7 +164,7 @@ VOICE_DEFAULTS = {
     "barge_in": True,            # saying "Friday" (or "stop") while she talks makes her stop
     "output_device": "",         # speaker name; empty = system default
 }
-UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>"}
+UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>", "hud_style": "reactor"}
 
 
 def voice_settings(data: dict | None = None) -> dict:
