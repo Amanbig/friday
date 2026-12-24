@@ -245,7 +245,7 @@ ApplicationWindow {
                 font.letterSpacing: 1.4
             }
             Text {
-                visible: win.isCompact && bridge.transcript !== ""
+                visible: win.isCompact && bridge.showTranscript && bridge.transcript !== ""
                 Layout.fillWidth: true
                 text: bridge.transcript
                 color: "#d8ecff"
@@ -354,7 +354,7 @@ ApplicationWindow {
     // ---- Frosted Transcript Card (Reactor & Orb) --------------------------------------------------
     Rectangle {
         id: transcriptCard
-        visible: (win.isReactor || win.isOrb) && opacity > 0.02
+        visible: (win.isReactor || win.isOrb) && bridge.showTranscript && opacity > 0.02
         anchors.top: statePill.visible ? statePill.bottom : (win.isReactor ? core.bottom : orbView.bottom)
         anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
@@ -388,7 +388,7 @@ ApplicationWindow {
     // Live token / cache / routing efficiency pill.
     Rectangle {
         id: usagePill
-        anchors.top: transcriptCard.bottom
+        anchors.top: transcriptCard.visible ? transcriptCard.bottom : (statePill.visible ? statePill.bottom : (win.isReactor ? core.bottom : orbView.bottom))
         anchors.topMargin: 6
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - 48, usageLbl.implicitWidth + 18)
@@ -397,8 +397,8 @@ ApplicationWindow {
         color: "#b806101e"
         border.width: 1
         border.color: "#1c3859"
-        visible: (win.isReactor || win.isOrb) && bridge.showUsage && bridge.usageSummary !== "" && transcriptCard.visible
-        opacity: transcriptCard.opacity * 0.9
+        visible: (win.isReactor || win.isOrb) && bridge.showUsage && bridge.usageSummary !== "" && (!bridge.showTranscript || transcriptCard.visible)
+        opacity: bridge.showTranscript ? transcriptCard.opacity * 0.9 : 0.9
 
         Text {
             id: usageLbl

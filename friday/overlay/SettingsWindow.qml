@@ -226,6 +226,7 @@ ApplicationWindow {
         showNameSwitch.checked = info.show_name !== false
         showStateSwitch.checked = info.show_state !== false
         showUsageSwitch.checked = info.show_usage !== false
+        showTranscriptSwitch.checked = info.show_transcript !== false
         barKeyField.text = info.text_bar_hotkey
         stopKeyField.text = info.stop_hotkey
 
@@ -278,6 +279,7 @@ ApplicationWindow {
             show_name: showNameSwitch.checked,
             show_state: showStateSwitch.checked,
             show_usage: showUsageSwitch.checked,
+            show_transcript: showTranscriptSwitch.checked,
             text_bar_hotkey: barKeyField.text,
             stop_hotkey: stopKeyField.text,
             system_prompt: promptArea.text
@@ -1474,6 +1476,7 @@ ApplicationWindow {
                             StyledSwitch { id: showNameSwitch; objectName: "showNameSwitch"; text: "Show assistant name" }
                             StyledSwitch { id: showStateSwitch; objectName: "showStateSwitch"; text: "Show status (IDLE, LISTENING, THINKING, SPEAKING)" }
                             StyledSwitch { id: showUsageSwitch; objectName: "showUsageSwitch"; text: "Show live token & efficiency pill" }
+                            StyledSwitch { id: showTranscriptSwitch; objectName: "showTranscriptSwitch"; text: "Show spoken reply text on the HUD (errors still show)" }
                         }
 
                         SectionCard {

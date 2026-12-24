@@ -555,17 +555,20 @@ def test_hud_label_and_name_round_trip(isolated_home):
     state = settings.get_state()
     assert state["assistant_name"] == "F.R.I.D.A.Y"
     assert state["show_name"] is True and state["show_state"] is True and state["show_usage"] is True
+    assert state["show_transcript"] is True
     assert not settings.save({"assistant_name": "X" * 30})[0]
     ok, msg = settings.save({
         "assistant_name": "JARVIS",
         "show_name": True,
         "show_state": False,
         "show_usage": False,
+        "show_transcript": False,
     })
     assert ok, msg
     ui = cfg_mod.ui_settings()
     assert ui["assistant_name"] == "JARVIS"
-    assert ui["show_name"] is True and ui["show_state"] is False and ui["show_usage"] is False
+    assert ui["show_name"] is True and ui["show_state"] is False
+    assert ui["show_usage"] is False and ui["show_transcript"] is False
     # Clearing the name falls back cleanly to F.R.I.D.A.Y.
     assert settings.save({"assistant_name": "   "})[0]
     assert cfg_mod.ui_settings()["assistant_name"] == "F.R.I.D.A.Y"

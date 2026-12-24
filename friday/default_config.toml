@@ -67,6 +67,7 @@ assistant_name = "F.R.I.D.A.Y"          # display name on the HUD (the app itsel
 show_name = true                        # show the assistant name in the HUD status pill
 show_state = true                       # show IDLE / LISTENING / THINKING / SPEAKING in the HUD
 show_usage = true                       # show the live token/cache/routing efficiency pill on the HUD
+show_transcript = true                  # show written reply text on the HUD (errors always still show)
 
 [voice]
 stt_model = "base.en"          # tiny.en | base.en | small.en | medium.en | tiny | base | small | medium

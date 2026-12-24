@@ -174,6 +174,7 @@ UI_DEFAULTS = {
     "show_name": True,
     "show_state": True,
     "show_usage": True,
+    "show_transcript": True,
 }
 
 

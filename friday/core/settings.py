@@ -68,6 +68,7 @@ def get_state() -> dict:
         "show_name": bool(ui.get("show_name", True)),
         "show_state": bool(ui.get("show_state", True)),
         "show_usage": bool(ui.get("show_usage", True)),
+        "show_transcript": bool(ui.get("show_transcript", True)),
         "stt_model": voice["stt_model"],
         "stt_language": voice["stt_language"],
         "tts_voice": voice["tts_voice"],
@@ -442,6 +443,9 @@ def save(values: dict) -> tuple[bool, str]:
     show_state = show_state if isinstance(show_state, bool) else str(show_state).lower() in ("true", "1", "yes")
     show_usage = values.get("show_usage", current["show_usage"])
     show_usage = show_usage if isinstance(show_usage, bool) else str(show_usage).lower() in ("true", "1", "yes")
+    show_transcript = values.get("show_transcript", current["show_transcript"])
+    show_transcript = (show_transcript if isinstance(show_transcript, bool)
+                       else str(show_transcript).lower() in ("true", "1", "yes"))
 
     stt_model = str(values.get("stt_model", current["stt_model"])).strip()
     stt_language = str(values.get("stt_language", current["stt_language"])).strip()
@@ -528,6 +532,7 @@ def save(values: dict) -> tuple[bool, str]:
     ui["text_bar"], ui["text_bar_hotkey"], ui["hud_style"] = text_bar, bar_hotkey, hud_style
     ui["assistant_name"] = assistant_name or "F.R.I.D.A.Y"
     ui["show_name"], ui["show_state"], ui["show_usage"] = show_name, show_state, show_usage
+    ui["show_transcript"] = show_transcript
     voice = _table(doc, "voice")
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak
