@@ -37,6 +37,7 @@ def get_state() -> dict:
         key_env = p.get("api_key_env", "")
         providers[name] = {
             "model": p.get("model", ""),
+            "fast_model": p.get("fast_model", ""),
             "vision_model": p.get("vision_model", ""),
             "api_key_env": key_env,
             "has_key": bool(key_env and os.environ.get(key_env)),
@@ -51,12 +52,18 @@ def get_state() -> dict:
         "system_prompt": str(llm.get("system_prompt", "")).strip() or DEFAULT_SYSTEM_PROMPT,
         "default_system_prompt": DEFAULT_SYSTEM_PROMPT,
         "max_tool_rounds": int(llm.get("max_tool_rounds", 8)),
+        "tool_routing": bool(llm.get("tool_routing", True)),
+        "tool_top_k": int(llm.get("tool_top_k", 8)),
+        "model_routing": bool(llm.get("model_routing", True)),
+        "max_turn_tokens": int(llm.get("max_turn_tokens", 0)),
         "stop_hotkey": config.stop_hotkey(data),
         "shell_confirm": data.get("control", {}).get("shell_confirm", "risky"),
         **_personality_state(data),
         "search_engine": data.get("web", {}).get("search_engine", "auto"),
         "text_bar": ui["text_bar"],
         "text_bar_hotkey": ui["text_bar_hotkey"],
+        "hud_style": ui["hud_style"] if ui["hud_style"] in config.HUD_STYLES else "reactor",
+        "hud_styles": list(config.HUD_STYLES),
         "stt_model": voice["stt_model"],
         "stt_language": voice["stt_language"],
         "tts_voice": voice["tts_voice"],
@@ -79,6 +86,7 @@ def get_state() -> dict:
         "active_window": bool(desktop.settings(data)["active_window"]),
         "computer_enabled": bool(_computer_settings(data)["enabled"]),
         "computer_confirm": _computer_settings(data)["confirm"],
+        "prefer_accessibility": bool(_computer_settings(data).get("prefer_accessibility", True)),
         "update": updates.pending() or {},
         "mcp_servers": mcp_state(data),
         "mcp_confirm_modes": list(mcp_client.CONFIRM_MODES),
@@ -332,6 +340,7 @@ def save(values: dict) -> tuple[bool, str]:
         return False, f"Unknown provider '{provider}'."
     section = doc["providers"][provider]
     model = str(values.get("model", section.get("model", ""))).strip()
+    fast_model = str(values.get("fast_model", section.get("fast_model", ""))).strip()
     vision_model = str(values.get("vision_model", section.get("vision_model", ""))).strip()
     api_key = str(values.get("api_key", "")).strip()
     if not model:
@@ -355,6 +364,22 @@ def save(values: dict) -> tuple[bool, str]:
         return False, "Max steps must be a number."
     if not 1 <= rounds <= 20:
         return False, "Max steps must be between 1 and 20."
+    tool_routing = values.get("tool_routing", current["tool_routing"])
+    tool_routing = tool_routing if isinstance(tool_routing, bool) else str(tool_routing).lower() in ("true", "1", "yes")
+    try:
+        tool_top_k = int(values.get("tool_top_k", current["tool_top_k"]))
+    except (TypeError, ValueError):
+        return False, "Extra routed tools must be a number."
+    if not 0 <= tool_top_k <= 30:
+        return False, "Extra routed tools must be between 0 and 30."
+    model_routing = values.get("model_routing", current["model_routing"])
+    model_routing = model_routing if isinstance(model_routing, bool) else str(model_routing).lower() in ("true", "1", "yes")
+    try:
+        max_turn_tokens = int(values.get("max_turn_tokens", current["max_turn_tokens"]))
+    except (TypeError, ValueError):
+        return False, "Token cap must be a number."
+    if not 0 <= max_turn_tokens <= 500_000:
+        return False, "Token cap must be between 0 (unlimited) and 500000."
 
     from friday.core.permissions import SHELL_POLICIES
 
@@ -401,6 +426,9 @@ def save(values: dict) -> tuple[bool, str]:
     text_bar = str(values.get("text_bar", current["text_bar"])).strip()
     if text_bar not in config.TEXT_BAR_MODES:
         return False, f"Text bar must be one of: {', '.join(config.TEXT_BAR_MODES)}."
+    hud_style = str(values.get("hud_style", current["hud_style"])).strip()
+    if hud_style not in config.HUD_STYLES:
+        return False, f"HUD style must be one of: {', '.join(config.HUD_STYLES)}."
 
     stt_model = str(values.get("stt_model", current["stt_model"])).strip()
     stt_language = str(values.get("stt_language", current["stt_language"])).strip()
@@ -447,6 +475,9 @@ def save(values: dict) -> tuple[bool, str]:
     computer_confirm = str(values.get("computer_confirm", current["computer_confirm"]))
     if computer_confirm not in ("risky", "always"):
         return False, "Mouse and keyboard confirmation must be 'risky' or 'always'."
+    prefer_accessibility = values.get("prefer_accessibility", current["prefer_accessibility"])
+    prefer_accessibility = (prefer_accessibility if isinstance(prefer_accessibility, bool)
+                            else str(prefer_accessibility).lower() in ("true", "1", "yes"))
     active_window = values.get("active_window", current["active_window"])
     active_window = active_window if isinstance(active_window, bool) else str(active_window).lower() in ("true", "1", "yes")
     update_check = values.get("update_check", current["update_check"])
@@ -460,11 +491,19 @@ def save(values: dict) -> tuple[bool, str]:
     # ---- everything valid: write ----
     doc["llm"]["provider"] = provider
     doc["llm"]["max_tool_rounds"] = rounds
+    doc["llm"]["tool_routing"] = tool_routing
+    doc["llm"]["tool_top_k"] = tool_top_k
+    doc["llm"]["model_routing"] = model_routing
+    doc["llm"]["max_turn_tokens"] = max_turn_tokens
     if prompt:
         doc["llm"]["system_prompt"] = tomlkit.string(prompt, multiline=True)
     elif "system_prompt" in doc["llm"]:
         del doc["llm"]["system_prompt"]
     section["model"] = model
+    if fast_model:
+        section["fast_model"] = fast_model
+    elif "fast_model" in section:
+        del section["fast_model"]
     section["vision_model"] = vision_model
     _table(doc, "control")["stop_hotkey"] = stop_hotkey
     doc["control"]["shell_confirm"] = shell_confirm
@@ -473,7 +512,7 @@ def save(values: dict) -> tuple[bool, str]:
     mine["preset"], mine["humour"], mine["length"] = preset, humour, length
     mine["description"] = tomlkit.string(behaviour, multiline=True) if "\n" in behaviour else behaviour
     ui = _table(doc, "ui")
-    ui["text_bar"], ui["text_bar_hotkey"] = text_bar, bar_hotkey
+    ui["text_bar"], ui["text_bar_hotkey"], ui["hud_style"] = text_bar, bar_hotkey, hud_style
     voice = _table(doc, "voice")
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak
@@ -486,6 +525,7 @@ def save(values: dict) -> tuple[bool, str]:
     _table(doc, "context")["active_window"] = active_window
     computer_table = _table(doc, "computer")
     computer_table["enabled"], computer_table["confirm"] = computer_enabled, computer_confirm
+    computer_table["prefer_accessibility"] = prefer_accessibility
     if mcp_servers is not None:
         _write_mcp(doc, mcp_servers)
     _write_atomic(path, tomlkit.dumps(doc))
@@ -505,7 +545,7 @@ def save(values: dict) -> tuple[bool, str]:
                      "Friday keeps her current voice until it's ready.")
     elif tts_engine == "piper" and tts_voice != current["tts_voice"] and tts_voice not in current["installed_voices"]:
         notes.append("The new voice downloads in the background.")
-    overridden = [v for v in ("FRIDAY_PROVIDER", "FRIDAY_MODEL", "FRIDAY_VISION_MODEL") if os.environ.get(v)]
+    overridden = [v for v in ("FRIDAY_PROVIDER", "FRIDAY_MODEL", "FRIDAY_FAST_MODEL", "FRIDAY_VISION_MODEL") if os.environ.get(v)]
     if overridden:
         notes.append(f"{', '.join(overridden)} is set in your environment and still takes priority.")
     return True, " ".join(["Saved."] + notes)

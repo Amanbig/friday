@@ -12,8 +12,10 @@ class Bridge(QObject):
     levelChanged = Signal()
     transcriptChanged = Signal()
     errorChanged = Signal()
+    usageSummaryChanged = Signal()
     openSettingsRequested = Signal()
     textBarModeChanged = Signal()
+    hudStyleChanged = Signal()
     toggleTextBarRequested = Signal()
     modelsFetched = Signal(str, list, list, str)  # provider, chat models, vision models, error ('' if fine)
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
@@ -21,6 +23,7 @@ class Bridge(QObject):
     _levelIn = Signal(float)
     _transcriptIn = Signal(str)
     _errorIn = Signal(str)
+    _usageIn = Signal(str)
     _openSettingsIn = Signal()
     _toggleBarIn = Signal()
 
@@ -30,11 +33,14 @@ class Bridge(QObject):
         self._level = 0.0
         self._transcript = ""
         self._error = ""
+        self._usage_summary = ""
         self._text_bar_mode = self._read_text_bar_mode()
+        self._hud_style = self._read_hud_style()
         self._stateIn.connect(self._setState)
         self._levelIn.connect(self._setLevel)
         self._transcriptIn.connect(self._setTranscript)
         self._errorIn.connect(self._setError)
+        self._usageIn.connect(self._setUsageSummary)
         self._openSettingsIn.connect(self.openSettingsRequested)
         self._toggleBarIn.connect(self.toggleTextBarRequested)
         self._subscriptions = [
@@ -42,6 +48,7 @@ class Bridge(QObject):
             ("level", lambda v: self._levelIn.emit(float(v))),
             ("transcript", self._transcriptIn.emit),
             ("error", lambda p: self._errorIn.emit(str(p.get("message", p)) if isinstance(p, dict) else str(p))),
+            ("usage", lambda snap: self._usageIn.emit(self._format_usage(snap))),
             ("open_settings", lambda _=None: self._openSettingsIn.emit()),
             ("toggle_text_bar", lambda _=None: self._toggleBarIn.emit()),
         ]
@@ -74,6 +81,37 @@ class Bridge(QObject):
     def _setError(self, value: str) -> None:
         self._error = value
         self.errorChanged.emit()
+
+    @Slot(str)
+    def _setUsageSummary(self, value: str) -> None:
+        self._usage_summary = value
+        self.usageSummaryChanged.emit()
+
+    @staticmethod
+    def _format_usage(snap) -> str:
+        if not isinstance(snap, dict):
+            return ""
+        parts = []
+        if snap.get("total_tokens"):
+            tok = f"{snap['total_tokens']} tok"
+            if snap.get("cached_tokens"):
+                tok += f" ({snap.get('cache_hit_pct', 0):.0f}% cached)"
+            parts.append(tok)
+        if snap.get("avg_tools_available"):
+            parts.append(f"{snap.get('avg_tools_sent', 0):g}/{snap['avg_tools_available']:g} tools")
+        if snap.get("a11y_hits"):
+            parts.append(f"a11y {snap['a11y_hits']}")
+        if snap.get("vision_skipped"):
+            parts.append(f"{snap['vision_skipped']} vis skip")
+        if snap.get("escalations"):
+            parts.append("escalated")
+        elif snap.get("fast_calls") and not snap.get("strong_calls"):
+            parts.append("fast")
+        return "  ·  ".join(parts)
+
+    @Property(str, notify=usageSummaryChanged)
+    def usageSummary(self) -> str:
+        return self._usage_summary
 
     @Property(str, notify=stateChanged)
     def state(self) -> str:
@@ -111,9 +149,21 @@ class Bridge(QObject):
             mode = "always"
         return mode if mode in config.TEXT_BAR_MODES else "always"
 
+    @staticmethod
+    def _read_hud_style() -> str:
+        try:
+            style = config.ui_settings()["hud_style"]
+        except Exception:
+            style = "reactor"
+        return style if style in config.HUD_STYLES else "reactor"
+
     @Property(str, notify=textBarModeChanged)
     def textBarMode(self) -> str:
         return self._text_bar_mode
+
+    @Property(str, notify=hudStyleChanged)
+    def hudStyle(self) -> str:
+        return self._hud_style
 
     @Slot()
     def clearError(self) -> None:
@@ -146,6 +196,10 @@ class Bridge(QObject):
             if mode != self._text_bar_mode:
                 self._text_bar_mode = mode
                 self.textBarModeChanged.emit()
+            style = self._read_hud_style()
+            if style != self._hud_style:
+                self._hud_style = style
+                self.hudStyleChanged.emit()
             events.bus.publish("settings_saved", None)
         return {"ok": ok, "message": message}
 

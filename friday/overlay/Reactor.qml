@@ -26,10 +26,10 @@ Item {
     property real angleC: 0      // inner arcs
     property real phase: 0       // drives breathing and the waveform
 
-    // Idle needs far fewer frames than an active state.
+    // Idle needs far fewer frames than an active state; paused completely when hidden.
     Timer {
         interval: root.active ? 33 : 50
-        running: true
+        running: root.visible
         repeat: true
         onTriggered: {
             var dt = interval / 1000
