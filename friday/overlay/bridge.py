@@ -16,6 +16,7 @@ class Bridge(QObject):
     openSettingsRequested = Signal()
     textBarModeChanged = Signal()
     hudStyleChanged = Signal()
+    hudLabelChanged = Signal()
     toggleTextBarRequested = Signal()
     modelsFetched = Signal(str, list, list, str)  # provider, chat models, vision models, error ('' if fine)
     # Bus callbacks may run on non-GUI threads; queued signals hop to the GUI thread.
@@ -36,6 +37,7 @@ class Bridge(QObject):
         self._usage_summary = ""
         self._text_bar_mode = self._read_text_bar_mode()
         self._hud_style = self._read_hud_style()
+        self._assistant_name, self._show_name, self._show_state, self._show_usage = self._read_hud_label()
         self._stateIn.connect(self._setState)
         self._levelIn.connect(self._setLevel)
         self._transcriptIn.connect(self._setTranscript)
@@ -157,6 +159,15 @@ class Bridge(QObject):
             style = "reactor"
         return style if style in config.HUD_STYLES else "reactor"
 
+    @staticmethod
+    def _read_hud_label() -> tuple[str, bool, bool, bool]:
+        try:
+            ui = config.ui_settings()
+        except Exception:
+            ui = config.UI_DEFAULTS
+        name = str(ui.get("assistant_name", "F.R.I.D.A.Y")).strip() or "F.R.I.D.A.Y"
+        return name, bool(ui.get("show_name", True)), bool(ui.get("show_state", True)), bool(ui.get("show_usage", True))
+
     @Property(str, notify=textBarModeChanged)
     def textBarMode(self) -> str:
         return self._text_bar_mode
@@ -164,6 +175,22 @@ class Bridge(QObject):
     @Property(str, notify=hudStyleChanged)
     def hudStyle(self) -> str:
         return self._hud_style
+
+    @Property(str, notify=hudLabelChanged)
+    def assistantName(self) -> str:
+        return self._assistant_name
+
+    @Property(bool, notify=hudLabelChanged)
+    def showName(self) -> bool:
+        return self._show_name
+
+    @Property(bool, notify=hudLabelChanged)
+    def showState(self) -> bool:
+        return self._show_state
+
+    @Property(bool, notify=hudLabelChanged)
+    def showUsage(self) -> bool:
+        return self._show_usage
 
     @Slot()
     def clearError(self) -> None:
@@ -200,6 +227,10 @@ class Bridge(QObject):
             if style != self._hud_style:
                 self._hud_style = style
                 self.hudStyleChanged.emit()
+            label_cfg = self._read_hud_label()
+            if label_cfg != (self._assistant_name, self._show_name, self._show_state, self._show_usage):
+                self._assistant_name, self._show_name, self._show_state, self._show_usage = label_cfg
+                self.hudLabelChanged.emit()
             events.bus.publish("settings_saved", None)
         return {"ok": ok, "message": message}
 

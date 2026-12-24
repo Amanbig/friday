@@ -222,6 +222,10 @@ ApplicationWindow {
         barBox.model = info.text_bar_modes.map(function (m) { return barLabels[m] })
         barBox.currentIndex = indexOr0(info.text_bar_modes, info.text_bar)
         hudStyleBox.currentIndex = indexOr0(info.hud_styles || ["reactor"], info.hud_style || "reactor")
+        assistantNameField.text = info.assistant_name || "F.R.I.D.A.Y"
+        showNameSwitch.checked = info.show_name !== false
+        showStateSwitch.checked = info.show_state !== false
+        showUsageSwitch.checked = info.show_usage !== false
         barKeyField.text = info.text_bar_hotkey
         stopKeyField.text = info.stop_hotkey
 
@@ -270,6 +274,10 @@ ApplicationWindow {
             barge_in: bargeSwitch.checked,
             text_bar: info.text_bar_modes[barBox.currentIndex],
             hud_style: (info.hud_styles || ["reactor"])[hudStyleBox.currentIndex],
+            assistant_name: assistantNameField.text,
+            show_name: showNameSwitch.checked,
+            show_state: showStateSwitch.checked,
+            show_usage: showUsageSwitch.checked,
             text_bar_hotkey: barKeyField.text,
             stop_hotkey: stopKeyField.text,
             system_prompt: promptArea.text
@@ -1412,6 +1420,60 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                        }
+
+                        SectionCard {
+                            title: "HUD Label & Status Pill"
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+                                    FieldLabel { text: "Assistant display name (app stays Friday)"; Layout.topMargin: 0 }
+                                    Field {
+                                        id: assistantNameField
+                                        objectName: "assistantNameField"
+                                        placeholderText: "F.R.I.D.A.Y"
+                                        maximumLength: 24
+                                    }
+                                }
+                                Rectangle {
+                                    Layout.alignment: Qt.AlignBottom
+                                    implicitWidth: pillPreviewRow.implicitWidth + 24
+                                    implicitHeight: 34
+                                    radius: 17
+                                    color: "#09182b"
+                                    border.width: 1
+                                    border.color: (showNameSwitch.checked || showStateSwitch.checked) ? "#2d6cb8" : "#1c314d"
+                                    Row {
+                                        id: pillPreviewRow
+                                        anchors.centerIn: parent
+                                        spacing: 7
+                                        Rectangle {
+                                            visible: showNameSwitch.checked || showStateSwitch.checked
+                                            width: 7; height: 7; radius: 4
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: "#3a8dff"
+                                        }
+                                        Text {
+                                            property string n: (assistantNameField.text || "F.R.I.D.A.Y").trim()
+                                            text: (showNameSwitch.checked && showStateSwitch.checked) ? n + "  \u00b7  IDLE"
+                                                  : showNameSwitch.checked ? n
+                                                  : showStateSwitch.checked ? "IDLE"
+                                                  : "Pill hidden"
+                                            color: (showNameSwitch.checked || showStateSwitch.checked) ? "#3a8dff" : "#567294"
+                                            font.family: bridge.monoFont
+                                            font.pixelSize: 11
+                                            font.weight: Font.DemiBold
+                                            font.letterSpacing: 1.2
+                                        }
+                                    }
+                                }
+                            }
+                            StyledSwitch { id: showNameSwitch; objectName: "showNameSwitch"; text: "Show assistant name" }
+                            StyledSwitch { id: showStateSwitch; objectName: "showStateSwitch"; text: "Show status (IDLE, LISTENING, THINKING, SPEAKING)" }
+                            StyledSwitch { id: showUsageSwitch; objectName: "showUsageSwitch"; text: "Show live token & efficiency pill" }
                         }
 
                         SectionCard {

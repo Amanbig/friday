@@ -64,6 +64,10 @@ def get_state() -> dict:
         "text_bar_hotkey": ui["text_bar_hotkey"],
         "hud_style": ui["hud_style"] if ui["hud_style"] in config.HUD_STYLES else "reactor",
         "hud_styles": list(config.HUD_STYLES),
+        "assistant_name": str(ui.get("assistant_name", "F.R.I.D.A.Y")),
+        "show_name": bool(ui.get("show_name", True)),
+        "show_state": bool(ui.get("show_state", True)),
+        "show_usage": bool(ui.get("show_usage", True)),
         "stt_model": voice["stt_model"],
         "stt_language": voice["stt_language"],
         "tts_voice": voice["tts_voice"],
@@ -429,6 +433,15 @@ def save(values: dict) -> tuple[bool, str]:
     hud_style = str(values.get("hud_style", current["hud_style"])).strip()
     if hud_style not in config.HUD_STYLES:
         return False, f"HUD style must be one of: {', '.join(config.HUD_STYLES)}."
+    assistant_name = " ".join(str(values.get("assistant_name", current["assistant_name"])).split())
+    if len(assistant_name) > 24:
+        return False, "HUD assistant name must be 24 characters or fewer."
+    show_name = values.get("show_name", current["show_name"])
+    show_name = show_name if isinstance(show_name, bool) else str(show_name).lower() in ("true", "1", "yes")
+    show_state = values.get("show_state", current["show_state"])
+    show_state = show_state if isinstance(show_state, bool) else str(show_state).lower() in ("true", "1", "yes")
+    show_usage = values.get("show_usage", current["show_usage"])
+    show_usage = show_usage if isinstance(show_usage, bool) else str(show_usage).lower() in ("true", "1", "yes")
 
     stt_model = str(values.get("stt_model", current["stt_model"])).strip()
     stt_language = str(values.get("stt_language", current["stt_language"])).strip()
@@ -513,6 +526,8 @@ def save(values: dict) -> tuple[bool, str]:
     mine["description"] = tomlkit.string(behaviour, multiline=True) if "\n" in behaviour else behaviour
     ui = _table(doc, "ui")
     ui["text_bar"], ui["text_bar_hotkey"], ui["hud_style"] = text_bar, bar_hotkey, hud_style
+    ui["assistant_name"] = assistant_name or "F.R.I.D.A.Y"
+    ui["show_name"], ui["show_state"], ui["show_usage"] = show_name, show_state, show_usage
     voice = _table(doc, "voice")
     voice["stt_model"], voice["stt_language"], voice["tts_voice"] = stt_model, stt_language, tts_voice
     voice["wake_words"], voice["speak_replies"] = wake_words, speak

@@ -203,7 +203,7 @@ The HUD shows what Friday is doing (plus a subtle live efficiency pill showing t
 | Compact Bar (`compact`) | `400×168` | Sleek horizontal corner bar with mini pulsing indicator, single-line transcript, usage line, and inline command box |
 | Minimal Pill (`minimal`) | `370×112` | Ultra-light floating pill with near-zero animation overhead (battery friendly) |
 
-The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it.
+The Arc Reactor animation pauses automatically when another style is active. Hover the HUD for quick-action pills (**Settings**, **Stop** when active, **Quit**), or right-click anywhere on it. In **Settings > Interface > HUD Label & Status Pill** you can also change the HUD display name (e.g. `JARVIS` — the app itself stays **Friday**) and independently show or hide the name, status word, and live efficiency pill.
 
 Things to try:
 
@@ -270,7 +270,11 @@ model_routing = true       # use fast_model for simple turns when set
 max_turn_tokens = 0        # optional per-turn token cap (0 = unlimited)
 
 [ui]
-hud_style = "reactor"      # reactor | orb | compact | minimal
+hud_style = "reactor"          # reactor | orb | compact | minimal
+assistant_name = "F.R.I.D.A.Y" # display label on the HUD (app stays Friday)
+show_name = true               # show the name in the HUD pill
+show_state = true              # show IDLE / LISTENING / THINKING / SPEAKING
+show_usage = true              # show live token/cache/routing pill
 
 [computer]
 enabled = true

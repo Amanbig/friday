@@ -63,6 +63,10 @@ check = true          # once a day, tell me when a new version is on GitHub Rele
 text_bar = "always"                     # always | hotkey | hidden
 text_bar_hotkey = "<ctrl>+<shift>+<f9>" # shows the text bar when text_bar = "hotkey"
 hud_style = "reactor"                   # reactor | orb | compact | minimal
+assistant_name = "F.R.I.D.A.Y"          # display name on the HUD (the app itself stays Friday)
+show_name = true                        # show the assistant name in the HUD status pill
+show_state = true                       # show IDLE / LISTENING / THINKING / SPEAKING in the HUD
+show_usage = true                       # show the live token/cache/routing efficiency pill on the HUD
 
 [voice]
 stt_model = "base.en"          # tiny.en | base.en | small.en | medium.en | tiny | base | small | medium

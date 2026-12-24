@@ -164,7 +164,15 @@ VOICE_DEFAULTS = {
     "barge_in": True,            # saying "Friday" (or "stop") while she talks makes her stop
     "output_device": "",         # speaker name; empty = system default
 }
-UI_DEFAULTS = {"text_bar": "always", "text_bar_hotkey": "<ctrl>+<shift>+<f9>", "hud_style": "reactor"}
+UI_DEFAULTS = {
+    "text_bar": "always",
+    "text_bar_hotkey": "<ctrl>+<shift>+<f9>",
+    "hud_style": "reactor",
+    "assistant_name": "F.R.I.D.A.Y",
+    "show_name": True,
+    "show_state": True,
+    "show_usage": True,
+}
 
 
 def voice_settings(data: dict | None = None) -> dict:

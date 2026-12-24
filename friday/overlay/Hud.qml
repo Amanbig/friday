@@ -11,6 +11,13 @@ ApplicationWindow {
     readonly property bool isCompact: hudStyle === "compact"
     readonly property bool isMinimal: hudStyle === "minimal"
     readonly property bool showBar: win.barShown && bridge.textBarMode !== "hidden"
+    readonly property string displayName: bridge.assistantName || "F.R.I.D.A.Y"
+    readonly property string statusPillText: {
+        var n = bridge.showName ? displayName : ""
+        var s = bridge.showState ? bridge.state.toUpperCase() : ""
+        if (n !== "" && s !== "") return n + "  \u00b7  " + s
+        return n !== "" ? n : s
+    }
 
     width: isReactor ? 420 : (isOrb ? 300 : (isCompact ? 400 : 370))
     height: isReactor ? 560 : (isOrb ? 390 : (isCompact ? 168 : 112))
@@ -229,7 +236,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             spacing: 1
             Text {
-                text: "F.R.I.D.A.Y  \u00b7  " + bridge.state.toUpperCase()
+                visible: win.statusPillText !== ""
+                text: win.statusPillText
                 color: win.accent
                 font.family: bridge.monoFont
                 font.pixelSize: win.isMinimal ? 10 : 11
@@ -247,7 +255,7 @@ ApplicationWindow {
                 maximumLineCount: 1
             }
             Text {
-                visible: win.isMinimal && bridge.usageSummary !== ""
+                visible: win.isMinimal && bridge.showUsage && bridge.usageSummary !== ""
                 Layout.fillWidth: true
                 text: bridge.usageSummary
                 color: "#6f9fd1"
@@ -305,7 +313,8 @@ ApplicationWindow {
     // ---- State Pill (Reactor & Orb styles) --------------------------------------------------------
     Rectangle {
         id: statePill
-        visible: win.isReactor || win.isOrb
+        objectName: "statePill"
+        visible: (win.isReactor || win.isOrb) && win.statusPillText !== ""
         anchors.top: win.isReactor ? core.bottom : orbView.bottom
         anchors.topMargin: 4
         anchors.horizontalCenter: parent.horizontalCenter
@@ -332,7 +341,7 @@ ApplicationWindow {
                 }
             }
             Text {
-                text: "F.R.I.D.A.Y  \u00b7  " + bridge.state.toUpperCase()
+                text: win.statusPillText
                 color: win.accent
                 font.family: bridge.monoFont
                 font.pixelSize: 12
@@ -346,7 +355,7 @@ ApplicationWindow {
     Rectangle {
         id: transcriptCard
         visible: (win.isReactor || win.isOrb) && opacity > 0.02
-        anchors.top: statePill.bottom
+        anchors.top: statePill.visible ? statePill.bottom : (win.isReactor ? core.bottom : orbView.bottom)
         anchors.topMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 36
@@ -388,7 +397,7 @@ ApplicationWindow {
         color: "#b806101e"
         border.width: 1
         border.color: "#1c3859"
-        visible: (win.isReactor || win.isOrb) && bridge.usageSummary !== "" && transcriptCard.visible
+        visible: (win.isReactor || win.isOrb) && bridge.showUsage && bridge.usageSummary !== "" && transcriptCard.visible
         opacity: transcriptCard.opacity * 0.9
 
         Text {
@@ -404,7 +413,7 @@ ApplicationWindow {
 
     // Compact-style live usage line tucked above the input bar.
     Text {
-        visible: win.isCompact && bridge.usageSummary !== ""
+        visible: win.isCompact && bridge.showUsage && bridge.usageSummary !== ""
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: inputWrap.top
@@ -498,7 +507,7 @@ ApplicationWindow {
                 objectName: "input"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                placeholderText: win.isMinimal ? "Ask Friday..." : "Ask Friday, or say \"Friday\"..."
+                placeholderText: win.isMinimal ? "Ask " + win.displayName + "..." : "Ask " + win.displayName + ", or say \"Friday\"..."
                 color: "#e2f0ff"
                 placeholderTextColor: "#617fa3"
                 selectionColor: "#2563c4"
